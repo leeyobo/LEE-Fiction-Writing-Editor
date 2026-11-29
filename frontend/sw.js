@@ -1,5 +1,5 @@
-const CACHE = "leeroboer-shell-v72-brand";
-const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE = "leeroboer-shell-v74-i18n-dynamic-actions";
+const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))));

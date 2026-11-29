@@ -53,6 +53,7 @@
 - **跨平台 PWA**：支持手机与 Windows 浏览器，可安装到桌面。
 - **自托管存储**：FastAPI + SQLite，提供可选 API Key 保护。
 - **开放 API**：启动后可通过 `/docs` 查看交互式接口文档。
+- **多语言基础**：内置简体中文与英文界面，语言偏好保存在当前设备；后端业务错误使用稳定错误码，由前端语言包负责展示。
 
 ## 技术架构
 
@@ -152,8 +153,11 @@ LEE-Fiction-Writing-Editor/
 │  └─ Dockerfile
 ├─ frontend/
 │  ├─ index.html           # 编辑器界面
+│  ├─ i18n.js              # 语言检测、切换与翻译运行时
+│  ├─ locales/             # zh-CN / en-US 语言包
 │  ├─ app.js               # 章节、画布与同步交互
 │  ├─ styles.css           # 响应式视觉样式
+│  ├─ manifest*.webmanifest # 中英文 PWA 安装信息
 │  └─ sw.js                # PWA 缓存
 ├─ docs/architecture.md
 └─ docker-compose.yml
@@ -164,7 +168,9 @@ LEE-Fiction-Writing-Editor/
 ```powershell
 $env:PYTHONPATH="backend"
 python backend/tests/test_api.py
+node --check frontend/i18n.js
 node --check frontend/app.js
+node frontend/tests/i18n.test.js
 ```
 
 测试覆盖作品创建、章节保存、多故事地图隔离与旧数据迁移、完整项目包导入导出、故事地图数据包单图与 ZIP 导出、新建与替换导入、节点和章节关联、节点连线以及 API Key 鉴权。
@@ -180,6 +186,7 @@ node --check frontend/app.js
 
 - [x] 完整项目包导入导出
 - [x] Markdown 章节导入导出（单章、多章 Markdown、ZIP、新建及批量替换）
+- [x] 简体中文 / English 多语言基础与结构化 API 错误码
 - [ ] 自动快照、历史版本和备份恢复
 - [ ] 离线写作队列与多设备冲突合并
 - [ ] 人物卡、世界观资料库和时间线视图

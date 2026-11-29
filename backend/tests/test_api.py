@@ -814,7 +814,27 @@ class ApiFlowTest(unittest.TestCase):
             "/api/projects", headers={"Authorization": "Bearer test-secret"}
         )
         self.assertEqual(denied.status_code, 401)
+        self.assertEqual(denied.json()["detail"]["code"], "AUTH_INVALID")
         self.assertEqual(allowed.status_code, 200)
+
+    def test_english_project_defaults_and_structured_errors(self):
+        project = self.client.post(
+            "/api/projects",
+            json={"title": "My novel", "description": "", "locale": "en-US"},
+        )
+        self.assertEqual(project.status_code, 201)
+        payload = project.json()
+        self.assertEqual(payload["maps"][0]["title"], "Main Storyline")
+        self.assertEqual(payload["volumes"][0]["title"], "Volume One")
+        self.assertEqual(payload["chapters"][0]["title"], "Chapter One")
+
+        missing = self.client.get("/api/projects/not-found")
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json()["detail"]["code"], "PROJECT_NOT_FOUND")
+
+        invalid = self.client.post("/api/projects", json={"title": "", "locale": "en-US"})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(invalid.json()["detail"]["code"], "VALIDATION_ERROR")
 
 
 if __name__ == "__main__":

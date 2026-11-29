@@ -1,0 +1,13 @@
+{
+  "name": "leeroboer · Fiction Editor",
+  "short_name": "leeroboer",
+  "description": "An open-source fiction editor that connects your manuscript with navigable story maps.",
+  "lang": "en-US",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f7fd",
+  "theme_color": "#2563eb",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

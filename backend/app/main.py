@@ -13,7 +13,9 @@ from typing import List, Literal, Optional
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 
@@ -282,6 +284,7 @@ async def authorize(authorization: Optional[str] = Header(default=None)) -> None
 class ProjectCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
+    locale: Literal["zh-CN", "en-US"] = "zh-CN"
 
 
 class StoryMapCreate(BaseModel):
@@ -525,6 +528,54 @@ class ProjectPackage(BaseModel):
     notes: List[ProjectPackageNote] = Field(default_factory=list, max_length=100000)
 
 
+ERROR_CODE_BY_DETAIL = {
+    "API Key 无效或缺失": "AUTH_INVALID",
+    "作品不存在": "PROJECT_NOT_FOUND",
+    "故事地图不存在": "MAP_NOT_FOUND",
+    "故事地图不存在或不属于当前作品": "MAP_NOT_IN_PROJECT",
+    "目标故事地图不存在或不属于当前作品": "MAP_NOT_IN_PROJECT",
+    "故事卷不存在": "VOLUME_NOT_FOUND",
+    "故事卷不存在或不属于当前作品": "VOLUME_NOT_IN_PROJECT",
+    "章节不存在": "CHAPTER_NOT_FOUND",
+    "目标章节不存在或不属于当前作品": "CHAPTER_NOT_FOUND",
+    "节点不存在": "NODE_NOT_FOUND",
+    "便签不存在": "NOTE_NOT_FOUND",
+    "连线不存在": "EDGE_NOT_FOUND",
+    "没有需要更新的字段": "NO_UPDATE_FIELDS",
+    "不能连接节点自身": "SELF_EDGE",
+    "这两个节点已经连接": "DUPLICATE_EDGE",
+    "作品至少需要保留一张故事地图": "KEEP_ONE_MAP",
+    "作品至少需要保留一个故事卷": "KEEP_ONE_VOLUME",
+    "作品至少需要保留一个章节": "KEEP_ONE_CHAPTER",
+    "连线节点不属于当前作品": "EDGE_NODE_NOT_IN_PROJECT",
+    "不能连接不同故事地图中的节点": "CROSS_MAP_EDGE",
+    "链接的章节不属于当前作品": "CHAPTER_NOT_IN_PROJECT",
+    "连线链接的章节不属于当前作品": "CHAPTER_NOT_IN_PROJECT",
+    "部分章节不存在或不属于当前作品": "CHAPTER_NOT_IN_PROJECT",
+}
+
+
+def coded_http_detail(detail, status_code: int) -> dict:
+    if isinstance(detail, dict) and detail.get("code"):
+        return detail
+    message = str(detail or "")
+    params = {}
+    code = ERROR_CODE_BY_DETAIL.get(message)
+    duplicate_match = re.fullmatch(r"项目包中包含重复的(.+)标识", message)
+    markdown_match = re.fullmatch(r"无法读取“(.+)”：请使用 UTF-8 编码且不要加密", message)
+    if duplicate_match:
+        code = "PACKAGE_DUPLICATE_IDENTIFIER"
+        params["entity"] = duplicate_match.group(1)
+    elif markdown_match:
+        code = "MARKDOWN_READ_FAILED"
+        params["name"] = markdown_match.group(1)
+    return {
+        "code": code or "REQUEST_FAILED",
+        "message": message,
+        "params": params or {"status": status_code},
+    }
+
+
 app = FastAPI(
     title="leeroboer Writing Studio API",
     description="章节、故事地图节点和关系的自托管 API",
@@ -537,6 +588,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(HTTPException)
+async def coded_http_exception_handler(_request: Request, exception: HTTPException):
+    return JSONResponse(
+        status_code=exception.status_code,
+        content={"detail": coded_http_detail(exception.detail, exception.status_code)},
+        headers=exception.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def coded_validation_exception_handler(_request: Request, exception: RequestValidationError):
+    fields = [
+        {"location": list(error.get("loc", [])), "type": error.get("type", ""), "message": error.get("msg", "")}
+        for error in exception.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={
+            "detail": {
+                "code": "VALIDATION_ERROR",
+                "message": "请求参数无效",
+                "params": {"fields": fields},
+            }
+        },
+    )
 
 
 @app.on_event("startup")
@@ -565,6 +643,10 @@ def create_project(payload: ProjectCreate):
     map_id = new_id("map")
     volume_id = new_id("volume")
     timestamp = now()
+    defaults = {
+        "zh-CN": {"map": "主故事线", "volume": "第一卷", "chapter": "第一章"},
+        "en-US": {"map": "Main Storyline", "volume": "Volume One", "chapter": "Chapter One"},
+    }[payload.locale]
     with db() as connection:
         connection.execute(
             "INSERT INTO projects(id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
@@ -572,17 +654,17 @@ def create_project(payload: ProjectCreate):
         )
         connection.execute(
             """INSERT INTO story_maps(id, project_id, title, position, created_at, updated_at)
-               VALUES (?, ?, '主故事线', 0, ?, ?)""",
-            (map_id, project_id, timestamp, timestamp),
+               VALUES (?, ?, ?, 0, ?, ?)""",
+            (map_id, project_id, defaults["map"], timestamp, timestamp),
         )
         connection.execute(
             """INSERT INTO volumes(id, project_id, title, position, created_at, updated_at)
-               VALUES (?, ?, '第一卷', 0, ?, ?)""",
-            (volume_id, project_id, timestamp, timestamp),
+               VALUES (?, ?, ?, 0, ?, ?)""",
+            (volume_id, project_id, defaults["volume"], timestamp, timestamp),
         )
         connection.execute(
             "INSERT INTO chapters(id, project_id, volume_id, title, content, position, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?)",
-            (chapter_id, project_id, volume_id, "第一章", timestamp, timestamp),
+            (chapter_id, project_id, volume_id, defaults["chapter"], timestamp, timestamp),
         )
     return get_project(project_id)
 

@@ -1,0 +1,444 @@
+{
+  "language": "en-US",
+  "messages": {
+    "app": { "name": "leeroboer Fiction Editor" },
+    "common": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "delete": "Delete",
+      "save": "Save",
+      "unknown": "Unknown",
+      "requestFailed": "Request failed ({{status}})"
+    },
+    "language": { "label": "Interface language", "hint": "The page reloads automatically after switching languages." },
+    "connection": {
+      "connecting": "Connecting",
+      "connected": "Synced",
+      "failed": "Connection failed",
+      "loading": "Loading",
+      "unavailable": "Cannot connect to the server. Check the address, HTTPS, and CORS settings.",
+      "serverMissing": "No writing server is connected",
+      "versionTooOld": "Backend version {{version}} is too old. This frontend requires {{required}} or later. Stop the old service and run python dev.py again."
+    },
+    "defaults": {
+      "project": "My First Novel",
+      "volume": "Volume One",
+      "chapter": "Chapter One",
+      "storyMap": "Main Storyline",
+      "newStoryMap": "New Story Map",
+      "newVolume": "New Volume",
+      "newChapter": "New Chapter"
+    },
+    "units": {
+      "words": "{{count}} words",
+      "chapters": "{{count}} chapters",
+      "nodes": "{{count}} nodes"
+    },
+    "errors": {
+      "AUTH_INVALID": "The API key is missing or invalid.",
+      "PROJECT_NOT_FOUND": "Project not found.",
+      "MAP_NOT_FOUND": "Story map not found.",
+      "MAP_NOT_IN_PROJECT": "The story map does not exist or does not belong to this project.",
+      "VOLUME_NOT_FOUND": "Volume not found.",
+      "VOLUME_NOT_IN_PROJECT": "The volume does not exist or does not belong to this project.",
+      "CHAPTER_NOT_FOUND": "Chapter not found.",
+      "NODE_NOT_FOUND": "Node not found.",
+      "NOTE_NOT_FOUND": "Note not found.",
+      "EDGE_NOT_FOUND": "Connector not found.",
+      "NO_UPDATE_FIELDS": "There are no fields to update.",
+      "SELF_EDGE": "A node cannot connect to itself.",
+      "DUPLICATE_EDGE": "These two nodes are already connected.",
+      "KEEP_ONE_MAP": "A project must keep at least one story map.",
+      "KEEP_ONE_VOLUME": "A project must keep at least one volume.",
+      "KEEP_ONE_CHAPTER": "A project must keep at least one chapter.",
+      "EDGE_NODE_NOT_IN_PROJECT": "A connector node does not belong to this project.",
+      "CROSS_MAP_EDGE": "Nodes on different story maps cannot be connected.",
+      "CHAPTER_NOT_IN_PROJECT": "The linked chapter does not belong to this project.",
+      "PACKAGE_DUPLICATE_IDENTIFIER": "The project package contains a duplicate {{entity}} identifier.",
+      "MARKDOWN_READ_FAILED": "Could not read “{{name}}”. Use UTF-8 encoding and make sure the file is not encrypted.",
+      "VALIDATION_ERROR": "The request contains invalid data.",
+      "REQUEST_FAILED": "Request failed ({{status}})"
+    }
+  },
+  "source": {
+    "leeroboer · 小说编辑器": "leeroboer · Fiction Editor",
+    "leeroboer 小说编辑器": "leeroboer Fiction Editor",
+    "小说工作台": "Fiction Studio",
+    "正在连接…": "Connecting…",
+    "等待连接": "Waiting for connection",
+    "工作区视图": "Workspace view",
+    "故事地图": "Story Map",
+    "写作": "Writing",
+    "切换到夜间模式": "Switch to dark mode",
+    "服务器设置": "Server Settings",
+    "请选择要链接的章节": "Choose a chapter to link",
+    "取消选择": "Cancel selection",
+    "作品目录": "Manuscript",
+    "导入或导出作品内容": "Import or export project content",
+    "⇅ 导入/导出": "⇅ Import/Export",
+    "搜索章节": "Search chapters",
+    "故事地图列表": "Story map list",
+    "折叠故事地图": "Collapse story maps",
+    "新建故事地图": "New story map",
+    "故事卷": "Volumes",
+    "批量删除": "Batch delete",
+    "批量选择并删除章节": "Select and delete chapters in batches",
+    "＋ 新建卷": "+ New volume",
+    "新增故事卷": "Add volume",
+    "全书字数": "Total words",
+    "所有章节合计": "All chapters combined",
+    "文本工具": "Text tools",
+    "字体": "Typography",
+    "字体与排版设置": "Typography settings",
+    "背景": "Background",
+    "背景与稿纸设置": "Background and guide settings",
+    "查找替换": "Find/Replace",
+    "查找与替换（Ctrl+F）": "Find and replace (Ctrl+F)",
+    "撤销": "Undo",
+    "撤销（Ctrl+Z）": "Undo (Ctrl+Z)",
+    "重做": "Redo",
+    "重做（Ctrl+Y / Ctrl+Shift+Z）": "Redo (Ctrl+Y / Ctrl+Shift+Z)",
+    "粗体（Ctrl+B）": "Bold (Ctrl+B)",
+    "斜体（Ctrl+I）": "Italic (Ctrl+I)",
+    "一级标题（Ctrl+1）": "Heading 1 (Ctrl+1)",
+    "引用": "Quote",
+    "引用（Ctrl+Shift+Q）": "Quote (Ctrl+Shift+Q)",
+    "列表": "List",
+    "无序列表（Ctrl+Shift+]）": "Bulleted list (Ctrl+Shift+])",
+    "代码": "Code",
+    "行内代码（Ctrl+Shift+`）": "Inline code (Ctrl+Shift+`)",
+    "⌨ 快捷键": "⌨ Shortcuts",
+    "分栏": "Split View",
+    "0 字": "0 words",
+    "Typora 风格快捷键": "Typora-style shortcuts",
+    "关闭快捷键窗口": "Close shortcut window",
+    "搜索名称、分类或组合键": "Search name, category, or shortcut",
+    "仅在正文编辑区聚焦时生效；Windows 使用 Ctrl，macOS 可使用 Command。": "Shortcuts work while the editor is focused. Use Ctrl on Windows or Command on macOS.",
+    "字体与排版": "Typography",
+    "关闭字体设置": "Close typography settings",
+    "正文字体": "Body font",
+    "书卷宋体（默认）": "Book Serif (Default)",
+    "宋体": "Songti Serif",
+    "楷体": "Kaiti Serif",
+    "微软雅黑": "Microsoft YaHei",
+    "现代黑体": "Modern Sans",
+    "等宽字体": "Monospace",
+    "整体加粗": "Bold all text",
+    "字色": "Text color",
+    "字号": "Font size",
+    "行高": "Line height",
+    "正文宽度": "Writing width",
+    "段间留白": "Paragraph spacing",
+    "首行缩进": "First-line indent",
+    "恢复默认排版": "Restore default typography",
+    "排版偏好仅保存在当前设备，不会写入 Markdown 正文。": "Typography preferences stay on this device and are not written into Markdown.",
+    "背景与稿纸": "Background and Guides",
+    "关闭背景设置": "Close background settings",
+    "夜间模式": "Dark mode",
+    "降低暗光环境下的视觉刺激": "Reduce eye strain in low light",
+    "浅色纸张": "Light paper",
+    "选择写作背景": "Choose writing background",
+    "薄雾灰": "Mist Gray",
+    "护眼绿": "Eye-care Green",
+    "古典黄": "Classic Yellow",
+    "静谧蓝": "Quiet Blue",
+    "浪漫粉": "Romantic Pink",
+    "云笺白": "Cloud White",
+    "稿纸线": "Writing guides",
+    "随字号和行高自动对齐": "Align automatically with font size and line height",
+    "无": "None",
+    "实线": "Solid",
+    "虚线": "Dashed",
+    "恢复默认背景": "Restore default background",
+    "背景、稿纸线和夜间模式只保存在当前设备。": "Background, guides, and dark mode are stored only on this device.",
+    "查找与替换": "Find & Replace",
+    "关闭查找与替换": "Close find and replace",
+    "等待查找": "Waiting for a search",
+    "小窗": "Compact",
+    "切换小窗模式": "Toggle compact mode",
+    "最小化查找窗口": "Minimize find window",
+    "拖动调整窗口位置": "Drag to move this window",
+    "查找": "Find",
+    "输入要查找的文字": "Enter text to find",
+    "替换": "Replace",
+    "留空可删除匹配文字": "Leave blank to remove matches",
+    "查找范围": "Search scope",
+    "本章": "Current chapter",
+    "全书": "Whole book",
+    "区分大小写": "Match case",
+    "全词匹配": "Whole words",
+    "上一处": "Previous",
+    "下一处": "Next",
+    "替换当前": "Replace current",
+    "本章全部替换": "Replace all in chapter",
+    "全书全部替换": "Replace all in book",
+    "在安静里，把故事写下来。": "Write your story in a quiet space.",
+    "章节标题": "Chapter title",
+    "关联故事节点": "Linked story nodes",
+    "从这里开始写作…": "Start writing here…",
+    "调整分栏宽度": "Resize split view",
+    "章节参考": "Chapter Reference",
+    "章节参考分栏": "Chapter reference pane",
+    "关闭分栏": "Close split view",
+    "参考章节": "Reference chapter",
+    "经典操作": "Classic controls",
+    "切换回原来的框选与抓手操作方式": "Switch to the original selection and hand controls",
+    "流程图形工具箱": "Flowchart shape toolbox",
+    "拖到画布": "Drag to canvas",
+    "长方形": "Rectangle",
+    "圆角": "Rounded",
+    "圆角矩形": "Rounded rectangle",
+    "菱形": "Diamond",
+    "圆形": "Circle",
+    "椭圆": "Ellipse",
+    "输入": "Input",
+    "平行四边形": "Parallelogram",
+    "六边形": "Hexagon",
+    "文档": "Document",
+    "数据": "Data",
+    "数据库": "Database",
+    "箭头": "Connector",
+    "清空": "Clear",
+    "清空当前画布": "Clear current canvas",
+    "画布导航": "Canvas Navigation",
+    "拖动此处移动缩略图": "Drag here to move the minimap",
+    "画布缩略图": "Canvas minimap",
+    "锁定抓手": "Lock hand tool",
+    "回到中心": "Return to center",
+    "目录": "Contents",
+    "设置": "Settings",
+    "连接你的写作服务器": "Connect your writing server",
+    "服务器只保存你的作品数据。地址和密钥仅存储在这台设备的浏览器中。": "The server stores only your project data. Its address and key remain in this browser.",
+    "服务器地址": "Server address",
+    "API Key（可选）": "API Key (optional)",
+    "后端未设置时留空": "Leave empty when the backend has no key",
+    "测试连接": "Test connection",
+    "保存并连接": "Save and connect",
+    "我的作品": "My Projects",
+    "新作品名称": "New project name",
+    "新建作品": "New Project",
+    "节点便签": "Node Notes",
+    "章节梗概或提示": "Chapter summary or reminder",
+    "记录本节点的章节梗概、冲突、伏笔或待办…": "Record a summary, conflict, clue, or task for this node…",
+    "锁定便签，始终显示在图形上方": "Pin note above the shape",
+    "新建便签": "New Note",
+    "删除": "Delete",
+    "保存便签": "Save Note",
+    "选择链接章节": "Choose Linked Chapter",
+    "链接后，点击图形主体即可直接进入对应章节。": "After linking, click the shape to open the chapter.",
+    "断开章节链接": "Unlink Chapter",
+    "关闭": "Close",
+    "取消": "Cancel",
+    "保存设置": "Save settings",
+    "节点详情": "Node Details",
+    "节点名称": "Node name",
+    "类型": "Type",
+    "情节": "Plot",
+    "人物": "Character",
+    "地点": "Place",
+    "冲突": "Conflict",
+    "便签": "Note",
+    "连接章节": "Link Chapter",
+    "节点颜色": "Node color",
+    "打开章节": "Open Chapter",
+    "删除节点": "Delete Node",
+    "编辑连线": "Edit Connector",
+    "箭头备注": "Connector note",
+    "记录关系、转折、条件或伏笔…": "Record a relationship, turn, condition, or clue…",
+    "线条样式": "Line style",
+    "点线": "Dotted",
+    "箭头颜色": "Connector color",
+    "不链接章节": "Do not link a chapter",
+    "打开链接内容": "Open linked content",
+    "删除箭头": "Delete Connector",
+    "导入 / 导出": "Import / Export",
+    "关闭导入 / 导出窗口": "Close import/export window",
+    "返回": "Back",
+    "← 返回": "← Back",
+    "导出当前作品": "Export Current Project",
+    "导入完整项目": "Import Full Project",
+    "故事地图": "Story Map",
+    "导出故事地图": "Export Story Maps",
+    "导入地图": "Import Maps",
+    "章节正文": "Chapter Text",
+    "导出 Markdown": "Export Markdown",
+    "导入 Markdown 文件或压缩包": "Import Markdown Files or Archive",
+    "导出章节": "Export Chapters",
+    "导出全书": "Export Whole Book",
+    "导入 TXT 文件": "Import TXT Files",
+    "导入全书": "Import Whole Book",
+    "可用": "Available",
+    "全选": "Select all",
+    "导出所选章节": "Export Selected Chapters",
+    "导出所选地图": "Export Selected Maps",
+    "确认继续": "Continue",
+    "请确认操作": "Confirm action",
+    "此操作无法撤销。": "This action cannot be undone."
+    ,"文本格式": "Text Formatting"
+    ,"段落结构": "Paragraph Structure"
+    ,"编辑与选择": "Editing & Selection"
+    ,"粗体": "Bold"
+    ,"斜体": "Italic"
+    ,"下划线": "Underline"
+    ,"删除线": "Strikethrough"
+    ,"行内代码": "Inline Code"
+    ,"超链接": "Link"
+    ,"图片": "Image"
+    ,"正文段落": "Body Paragraph"
+    ,"一至六级标题": "Headings 1–6"
+    ,"代码块": "Code Block"
+    ,"数学公式块": "Math Block"
+    ,"有序列表": "Numbered List"
+    ,"无序列表": "Bulleted List"
+    ,"表格": "Table"
+    ,"保存": "Save"
+    ,"选择当前行": "Select Current Line"
+    ,"选择当前词": "Select Current Word"
+    ,"增加缩进": "Increase Indent"
+    ,"减少缩进": "Decrease Indent"
+    ,"没有找到相关快捷键": "No matching shortcuts"
+    ,"节点": "Node"
+    ,"图形": "Shape"
+    ,"起点": "Source"
+    ,"终点": "Target"
+    ,"新流程": "New Flow"
+    ,"新节点": "New Node"
+    ,"新判断": "New Decision"
+    ,"开始 / 结束": "Start / End"
+    ,"输入 / 输出": "Input / Output"
+    ,"新准备": "New Preparation"
+    ,"新文档": "New Document"
+    ,"新数据": "New Data"
+    ,"正在连接": "Connecting"
+    ,"已同步": "Synced"
+    ,"连接失败": "Connection failed"
+    ,"正在载入": "Loading"
+    ,"保存中": "Saving"
+    ,"保存失败": "Save failed"
+    ,"正在替换": "Replacing"
+    ,"替换失败": "Replace failed"
+    ,"正在保存章节": "Saving chapter"
+    ,"修改": "Rename"
+    ,"章节": "Chapter"
+    ,"删卷": "Delete"
+    ,"新建章节": "New chapter"
+    ,"删除章节": "Delete chapter"
+    ,"删除故事卷": "Delete volume"
+    ,"作品至少需要保留一个章节": "A project must keep at least one chapter"
+    ,".leeproj 项目文件": ".leeproj project file"
+    ,".md · 单章、多章均可": ".md · single or multiple chapters"
+    ,".txt · 按故事卷与章节整理": ".txt · organized by volume and chapter"
+    ,"GB18030 / GBK（Windows 常见）": "GB18030 / GBK (common on Windows)"
+    ,"Shift + 鼠标左键": "Shift + left click"
+    ,"UTF-8（推荐）": "UTF-8 (recommended)"
+    ,"上一处（Shift+Enter）": "Previous (Shift+Enter)"
+    ,"下一处（Enter）": "Next (Enter)"
+    ,"主故事线": "Main Storyline"
+    ,"从一个 TXT 拆分为多个章节": "Split one TXT file into chapters"
+    ,"从上方工具箱拖入图形，用箭头连接，再为图形添加便签或章节链接。": "Drag shapes from the toolbar, connect them, then add notes or chapter links."
+    ,"从作品目录中选择要导出的章节。单选会下载该章节 TXT；多选会合并为一个 TXT，并按故事卷与章节顺序排列。": "Choose chapters from the manuscript. One chapter downloads as TXT; multiple chapters are combined in volume and chapter order."
+    ,"从章节列表单选或多选": "Select one or more chapters"
+    ,"作为新作品导入": "Import as a new project"
+    ,"作品名称": "Project name"
+    ,"例如：主故事线、人物关系": "For example: Main Storyline or Character Relationships"
+    ,"例如：第一卷": "For example: Volume One"
+    ,"便签已移到图形上方快捷操作中，支持多便签、悬停显示和锁定常驻。": "Notes are available in the shape quick actions and support multiple notes, hover display, and pinning."
+    ,"保存后，点击箭头可打开其链接章节；右键箭头可以重新编辑或删除。": "After saving, click the connector to open its linked chapter. Right-click to edit or delete it."
+    ,"保存标题": "Save title"
+    ,"修改章节标题": "Rename chapter"
+    ,"关闭确认窗口": "Close confirmation dialog"
+    ,"创建为新地图": "Create as a new map"
+    ,"创建地图": "Create Map"
+    ,"创建故事卷": "Create Volume"
+    ,"删除所选": "Delete selected"
+    ,"包含故事卷、章节正文与故事地图。": "Includes volumes, chapter text, and story maps."
+    ,"包含节点、连线、便签和章节关联。": "Includes nodes, connectors, notes, and chapter links."
+    ,"只会清空当前故事地图中的节点、连接线和便签，其他地图与章节正文不会受到影响。": "Only nodes, connectors, and notes on the current map are cleared. Other maps and chapter text are unchanged."
+    ,"可选择一个或多个 .md 文件，也可选择单个 ZIP 压缩包（其中每个 .md 文件都会作为一个章节）。新建章节使用文件名作为标题；替换正文时会保留章节标题与故事地图关联。": "Choose one or more .md files, or one ZIP archive where each .md file becomes a chapter. New chapters use filenames as titles; replacing text keeps chapter titles and story-map links."
+    ,"可选择区域": "Selectable area"
+    ,"可选择单张或多张地图": "Choose one or more maps"
+    ,"合并为一个 Markdown": "Combine into one Markdown file"
+    ,"合并为一个 TXT": "Combine into one TXT file"
+    ,"地图名称": "Map name"
+    ,"多选导出方式": "Export mode for multiple selections"
+    ,"导入为新作品": "Import as New Project"
+    ,"导入为新地图": "Import as New Map"
+    ,"导入为新章节": "Import as New Chapters"
+    ,"导入到故事卷": "Import into volume"
+    ,"导入方式": "Import mode"
+    ,"尚未选择数据包": "No data package selected"
+    ,"尚未选择文件": "No files selected"
+    ,"尚未选择项目包": "No project package selected"
+    ,"已选择 0 个章节": "0 chapters selected"
+    ,"已选择 0 张地图": "0 maps selected"
+    ,"当前作品 · 完整项目包": "Current Project · Full Project Package"
+    ,"待导入文件": "Files to import"
+    ,"待导入的 Markdown 文件": "Markdown files to import"
+    ,"快捷键：Ctrl+F 查找，Ctrl+H 替换，Enter 下一处，Shift+Enter 上一处。": "Shortcuts: Ctrl+F find, Ctrl+H replace, Enter next, Shift+Enter previous."
+    ,"打包为 ZIP（每章一个 .md）": "ZIP archive (one .md per chapter)"
+    ,"支持 TXT 章节导入与纯文本导出；全书导出会按故事卷归类，并附带章节标题。": "Supports TXT chapter import and plain-text export. Whole-book exports are grouped by volume and include chapter titles."
+    ,"故事卷名称": "Volume name"
+    ,"文件内容将导入为目标卷中的新章节，按现有章节顺序自动编号。": "Files will be imported as new chapters in the selected volume and numbered after existing chapters."
+    ,"文本编码": "Text encoding"
+    ,"新地图名称": "New map name"
+    ,"新建为一张地图": "Create a new map"
+    ,"新建章节到故事卷": "Create chapters in volume"
+    ,"新建章节或替换正文": "Create chapters or replace text"
+    ,"新建章节（使用文件名）": "Create chapters (use filenames)"
+    ,"新建章节（自动编号）": "Create chapters (automatic numbering)"
+    ,"替换已有章节正文": "Replace existing chapter text"
+    ,"替换现有地图": "Replace an existing map"
+    ,"本地开发：在项目根目录运行": "Local development: run"
+    ,"橙色": "Orange"
+    ,"每个 TXT 文件可新建为一个自动编号章节，或只替换一个已有章节的正文。导入已有章节时会保留章节标题和故事地图关联。": "Each TXT file can become an automatically numbered chapter, or replace the text of one existing chapter. Replacing text keeps its title and story-map links."
+    ,"每章分别下载": "Download chapters separately"
+    ,"每章分别下载 .md": "Download each chapter as .md"
+    ,"流程图缩略图": "Flowchart minimap"
+    ,"添加第一个长方形": "Add the first rectangle"
+    ,"灰色": "Gray"
+    ,"目标章节": "Target chapter"
+    ,"确认删除": "Confirm deletion"
+    ,"确认删除卷": "Delete Volume"
+    ,"确认删除故事卷？": "Delete this volume?"
+    ,"确认删除故事地图？": "Delete this story map?"
+    ,"确认删除章节？": "Delete this chapter?"
+    ,"确认清空": "Confirm Clear"
+    ,"确认清空画布？": "Clear this canvas?"
+    ,"确认继续？": "Continue?"
+    ,"移动端导航": "Mobile navigation"
+    ,"空白处拖动画布 · 图形可直接操作 ·": "Drag blank space to pan · Shapes remain interactive ·"
+    ,"章节正文不会删除，将保留并移动到其他故事卷。": "Chapter text will not be deleted; chapters will be moved to another volume."
+    ,"章节正文不会被删除，但此地图中的节点、连线和便签无法恢复。": "Chapter text is not deleted, but nodes, connectors, and notes on this map cannot be restored."
+    ,"章节正文将永久删除，此操作无法撤销。": "Chapter text will be permanently deleted. This cannot be undone."
+    ,"第一章": "Chapter One"
+    ,"箭头设置": "Connector Settings"
+    ,"紫色": "Purple"
+    ,"红色": "Red"
+    ,"绿色": "Green"
+    ,"自动编号新章节或替换正文": "Create numbered chapters or replace text"
+    ,"蓝色": "Blue"
+    ,"要替换的地图": "Map to replace"
+    ,"让故事在这里展开": "Let the story unfold here"
+    ,"识别到的章节": "Detected chapters"
+    ,"输入章节标题": "Enter chapter title"
+    ,"选择 Markdown 文件或 ZIP": "Choose Markdown files or ZIP"
+    ,"选择 TXT 文件": "Choose TXT files"
+    ,"选择 leeroboer 完整作品包（.leeproj 或 JSON）。导入会创建一部新作品，不会覆盖当前作品；故事卷、章节正文、故事地图、节点、连线与便签都会保留。": "Choose a leeroboer full-project package (.leeproj or JSON). Importing creates a new project without overwriting the current one, preserving volumes, chapters, maps, nodes, connectors, and notes."
+    ,"选择 leeroboer 故事地图数据包（.leemap 或 JSON），可创建新地图，也可替换一张现有地图。节点、连线、便签和可匹配的章节关联都会保留。": "Choose a leeroboer story-map package (.leemap or JSON) to create a map or replace an existing one. Nodes, connectors, notes, and matching chapter links are preserved."
+    ,"选择一个整本 TXT 文件。系统会识别“【章节】标题”、Markdown 标题或“第 1 章 / 第一章”等章节标题，并将拆出的章节作为新章节导入；文件中的卷名会作为分隔标记，不会写入正文。": "Choose one whole-book TXT file. The importer recognizes chapter markers, Markdown headings, and numbered chapter titles, then creates chapters. Volume names are used only as separators."
+    ,"选择全书 TXT 文件": "Choose whole-book TXT file"
+    ,"选择参考章节": "Choose reference chapter"
+    ,"选择地图数据包": "Choose map package"
+    ,"选择完整项目包": "Choose full project package"
+    ,"选择要处理的内容类型。完整项目包可导出或导入为新作品；章节正文和故事地图也可分别处理。": "Choose what to import or export. Full project packages can become new projects; chapter text and story maps can also be handled separately."
+    ,"选择要导出的 Markdown 章节": "Choose Markdown chapters to export"
+    ,"选择要导出的故事地图": "Choose story maps to export"
+    ,"选择要导出的故事地图。单选下载 .leemap；多选会打包为 ZIP，压缩包内每张地图均为独立 .leemap 文件。": "Choose story maps to export. One map downloads as .leemap; multiple maps are packaged as a ZIP containing separate .leemap files."
+    ,"选择要导出的章节": "Choose chapters to export"
+    ,"选择要导出的章节。单选下载一个 .md；多选可合并成一个 Markdown、逐章下载，或打包成每章一个 .md 的 ZIP。": "Choose chapters to export. One chapter downloads as .md; multiple chapters can be combined, downloaded separately, or packaged as a ZIP with one .md per chapter."
+    ,"链接章节": "Link Chapter"
+    ,"锁定后可从图形上直接拖动画布": "When locked, drag the canvas directly from shapes"
+    ,"颜色": "Color"
+    ,"，一次启动前端与后端。": " to start the frontend and backend together."
+  }
+}

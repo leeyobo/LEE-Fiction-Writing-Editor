@@ -1,6 +1,10 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.16.0";
+const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
+const currentLanguage = () => window.MotuI18n?.language || "zh-CN";
+const tr = source => window.MotuI18n?.translateSource(source) || source;
+const formatCount = (unit, count, fallback) => t(`units.${unit}`, { count: window.MotuI18n?.formatNumber(count) || count }, fallback);
 
 const state = {
   config: {
@@ -130,9 +134,18 @@ function apiVersionIsCompatible(version) {
 }
 
 function assertCompatibleApi(health) {
-  const version = health?.version || "未知";
+  const version = health?.version || t("common.unknown", {}, "未知");
   if (apiVersionIsCompatible(version)) return;
-  throw new Error(`后端版本 ${version} 过旧，当前前端需要 ${REQUIRED_API_VERSION} 或更高版本。请停止旧服务后重新运行 python dev.py`);
+  throw new Error(t("connection.versionTooOld", { version, required: REQUIRED_API_VERSION }, `后端版本 ${version} 过旧，当前前端需要 ${REQUIRED_API_VERSION} 或更高版本。请停止旧服务后重新运行 python dev.py`));
+}
+
+function apiErrorMessage(data, statusCode) {
+  const detail = data?.detail;
+  if (detail && typeof detail === "object" && detail.code) {
+    return t(`errors.${detail.code}`, detail.params || {}, detail.message || t("errors.REQUEST_FAILED", { status: statusCode }, `请求失败（${statusCode}）`));
+  }
+  if (typeof detail === "string") return detail;
+  return t("errors.REQUEST_FAILED", { status: statusCode }, `请求失败（${statusCode}）`);
 }
 
 async function api(path, options = {}) {
@@ -142,11 +155,11 @@ async function api(path, options = {}) {
   try {
     response = await fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
   } catch (error) {
-    throw new Error("无法连接服务器，请检查地址、HTTPS 与跨域设置");
+    throw new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `请求失败（${response.status}）`);
+  if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
   return data;
 }
 
@@ -157,11 +170,11 @@ async function apiBlob(path, options = {}) {
   try {
     response = await fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
   } catch (_) {
-    throw new Error("无法连接服务器，请检查地址、HTTPS 与跨域设置");
+    throw new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `请求失败（${response.status}）`);
+    throw new Error(apiErrorMessage(data, response.status));
   }
   return response.blob();
 }
@@ -169,12 +182,12 @@ async function apiBlob(path, options = {}) {
 function setSaveState(label, mode = "") {
   const element = $("#saveState");
   element.className = `save-state ${mode}`;
-  element.innerHTML = `<i></i>${escapeHtml(label)}`;
+  element.innerHTML = `<i></i>${escapeHtml(tr(label))}`;
 }
 
 function toast(message) {
   const element = $("#toast");
-  element.textContent = message;
+  element.textContent = tr(message);
   element.classList.add("show");
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => element.classList.remove("show"), 2600);
@@ -822,17 +835,17 @@ function renderShortcutGroups(query = "") {
   const normalizeShortcutSearch = value => value.trim().toLowerCase().replace(/[+\s]/g, "");
   const normalized = normalizeShortcutSearch(query);
   const matches = markdownShortcuts.filter(shortcut => (
-    normalizeShortcutSearch(`${shortcut.category} ${shortcut.name} ${shortcut.keys.join(" ")}`).includes(normalized)
+    normalizeShortcutSearch(`${tr(shortcut.category)} ${tr(shortcut.name)} ${shortcut.keys.join(" ")}`).includes(normalized)
   ));
   const categories = [...new Set(markdownShortcuts.map(shortcut => shortcut.category))];
   const markup = categories.map(category => {
     const shortcuts = matches.filter(shortcut => shortcut.category === category);
     if (!shortcuts.length) return "";
-    return `<section class="shortcut-group"><h4>${escapeHtml(category)}</h4><div class="shortcut-list">${shortcuts.map(shortcut => (
-      `<div class="shortcut-row"><span>${escapeHtml(shortcut.name)}</span><span class="shortcut-keys">${shortcut.keys.map(key => `<kbd>${escapeHtml(key)}</kbd>`).join("")}</span></div>`
+    return `<section class="shortcut-group"><h4>${escapeHtml(tr(category))}</h4><div class="shortcut-list">${shortcuts.map(shortcut => (
+      `<div class="shortcut-row"><span>${escapeHtml(tr(shortcut.name))}</span><span class="shortcut-keys">${shortcut.keys.map(key => `<kbd>${escapeHtml(key)}</kbd>`).join("")}</span></div>`
     )).join("")}</div></section>`;
   }).join("");
-  $("#shortcutGroups").innerHTML = markup || '<p class="shortcut-empty">没有找到相关快捷键</p>';
+  $("#shortcutGroups").innerHTML = markup || `<p class="shortcut-empty">${escapeHtml(tr("没有找到相关快捷键"))}</p>`;
 }
 
 function setShortcutPanel(open) {
@@ -1445,6 +1458,7 @@ function activeDocument() {
 }
 
 async function boot() {
+  await window.MotuI18n?.init();
   loadWritingTypography();
   loadWritingAppearance();
   loadFindPanelLayout();
@@ -1452,26 +1466,27 @@ async function boot() {
   bindEvents();
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
+  $("#languageSelect").value = currentLanguage();
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
   await connect();
 }
 
 async function connect() {
-  setSaveState("正在连接", "saving");
+  setSaveState(t("connection.connecting", {}, "正在连接"), "saving");
   try {
     const health = await api("/api/health");
     assertCompatibleApi(health);
     state.projects = await api("/api/projects");
     if (!state.projects.length) {
-      const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: "我的第一部小说", description: "" }) });
+      const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
       state.projects = [created];
     }
     const storedId = localStorage.getItem("motu.projectId");
     await loadProject(state.projects.some(item => item.id === storedId) ? storedId : state.projects[0].id);
-    setSaveState("已同步", "saved");
+    setSaveState(t("connection.connected", {}, "已同步"), "saved");
   } catch (error) {
-    setSaveState("连接失败", "error");
-    $("#projectTitle").textContent = "未连接服务器";
+    setSaveState(t("connection.failed", {}, "连接失败"), "error");
+    $("#projectTitle").textContent = t("connection.serverMissing", {}, "未连接服务器");
     $("#connectionResult").textContent = error.message;
     $("#connectionResult").className = "connection-result error";
     $("#settingsDialog").showModal();
@@ -1479,7 +1494,7 @@ async function connect() {
 }
 
 async function loadProject(projectId) {
-  setSaveState("正在载入", "saving");
+  setSaveState(t("connection.loading", {}, "正在载入"), "saving");
   clearTimeout(state.editorHistoryTimer);
   state.editorHistoryTimer = null;
   state.editorHistories.clear();
@@ -1516,7 +1531,7 @@ async function loadProject(projectId) {
   state.canvasInitialized = false;
   renderAll();
   switchView("map");
-  setSaveState("已同步", "saved");
+  setSaveState(t("connection.connected", {}, "已同步"), "saved");
 }
 
 function renderAll() {
@@ -1542,14 +1557,14 @@ function renderStoryMaps() {
   collapseButton.setAttribute("aria-label", `${state.storyMapsCollapsed ? "展开" : "折叠"}故事地图`);
   $("#storyMapList").innerHTML = maps.map(storyMap => {
     const nodeCount = state.project.nodes.filter(node => node.map_id === storyMap.id).length;
-    return `<li class="story-map-item ${mapViewActive && storyMap.id === state.activeMapId ? "active" : ""}" data-story-map-id="${storyMap.id}" title="${escapeHtml(storyMap.title)} · ${nodeCount} 个节点">
+    return `<li class="story-map-item ${mapViewActive && storyMap.id === state.activeMapId ? "active" : ""}" data-story-map-id="${storyMap.id}" title="${escapeHtml(storyMap.title)} · ${escapeHtml(formatCount("nodes", nodeCount, `${nodeCount} 个节点`))}">
       <span class="story-map-icon" aria-hidden="true">◇</span>
       <span class="story-map-name">${escapeHtml(storyMap.title)}</span>
       <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="重命名地图">改名</button><button type="button" data-delete-map="${storyMap.id}" title="${maps.length <= 1 ? "作品至少需要保留一张地图" : "删除地图"}" ${maps.length <= 1 ? "disabled" : ""}>删除</button></span>
     </li>`;
   }).join("");
   const current = activeStoryMap();
-  $("#activeMapTitle").textContent = current?.title || "故事地图";
+  $("#activeMapTitle").textContent = current?.title || tr("故事地图");
 }
 
 function chapterMatchesFilter(chapter, filter) {
@@ -1606,24 +1621,24 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
           ${state.chapterBulkMode ? `<input class="chapter-select" type="checkbox" data-chapter-select="${chapter.id}" aria-label="选择${escapeHtml(chapter.title)}" ${checked ? "checked" : ""} />` : ""}
           <span class="chapter-number">${String(index).padStart(2, "0")}</span>
           <span class="chapter-copy"><strong>${escapeHtml(chapter.title)}</strong></span>
-          <span class="chapter-trailing"><span class="chapter-words">${wordCount(chapter.content)}</span><button class="chapter-action-button" type="button" data-rename-chapter="${chapter.id}" aria-label="修改${escapeHtml(chapter.title)}标题" title="修改章节标题">修改</button><button class="chapter-action-button" type="button" data-delete-chapter="${chapter.id}" aria-label="删除${escapeHtml(chapter.title)}" title="${state.project.chapters.length <= 1 ? "作品至少需要保留一个章节" : "删除章节"}" ${state.project.chapters.length <= 1 ? "disabled" : ""}>删除</button></span>
+          <span class="chapter-trailing"><span class="chapter-words">${wordCount(chapter.content)}</span><button class="chapter-action-button" type="button" data-rename-chapter="${chapter.id}" aria-label="${escapeHtml(tr("修改章节标题"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr("修改章节标题"))}">${escapeHtml(tr("修改"))}</button><button class="chapter-action-button" type="button" data-delete-chapter="${chapter.id}" aria-label="${escapeHtml(tr("删除章节"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr(state.project.chapters.length <= 1 ? "作品至少需要保留一个章节" : "删除章节"))}" ${state.project.chapters.length <= 1 ? "disabled" : ""}>${escapeHtml(tr("删除"))}</button></span>
         </div>
       </li>`;
     }).join("");
     const collapsed = !filter && state.collapsedVolumeIds.has(volume.id);
     const volumeActions = state.chapterBulkMode
       ? `<button class="volume-select-all-button" type="button" data-select-all-volume="${volume.id}" aria-pressed="${allVolumeSelected}" title="${allVolumeSelected ? "取消选择" : "选择"}${escapeHtml(volume.title)}的全部章节">${allVolumeSelected ? "取消全选" : "全选"}</button><button class="volume-delete-selected-button" type="button" data-delete-volume-selected="${volume.id}" ${selectedVolumeChapters.length ? "" : "disabled"} title="删除本卷选中的 ${selectedVolumeChapters.length} 个章节">删除所选</button>`
-      : `<button class="volume-add-chapter" type="button" data-add-chapter-volume="${volume.id}" title="在${escapeHtml(volume.title)}中新建章节">＋ 章节</button><button class="volume-delete-button" type="button" data-delete-volume="${volume.id}" title="删除故事卷" ${totalVolumes <= 1 ? "disabled" : ""}>删卷</button>`;
+      : `<button class="volume-add-chapter" type="button" data-add-chapter-volume="${volume.id}" title="${escapeHtml(tr("新建章节"))}">＋ ${escapeHtml(tr("章节"))}</button><button class="volume-delete-button" type="button" data-delete-volume="${volume.id}" title="${escapeHtml(tr("删除故事卷"))}" ${totalVolumes <= 1 ? "disabled" : ""}>${escapeHtml(tr("删卷"))}</button>`;
     return `<li class="volume-group">
       <div class="volume-label">
-        <div class="volume-label-info"><button class="volume-collapse-button" type="button" data-toggle-volume="${volume.id}" aria-controls="volume-chapters-${volume.id}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开" : "折叠"}${escapeHtml(volume.title)}">${collapsed ? "▸" : "▾"}</button><strong>${escapeHtml(volume.title)}</strong><small>${volumeTotal} 章</small></div>
+        <div class="volume-label-info"><button class="volume-collapse-button" type="button" data-toggle-volume="${volume.id}" aria-controls="volume-chapters-${volume.id}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开" : "折叠"}${escapeHtml(volume.title)}">${collapsed ? "▸" : "▾"}</button><strong>${escapeHtml(volume.title)}</strong><small>${escapeHtml(formatCount("chapters", volumeTotal, `${volumeTotal} 章`))}</small></div>
         <div class="volume-actions">${volumeActions}</div>
       </div>
       <ol id="volume-chapters-${volume.id}" class="volume-chapter-list" ${collapsed ? "hidden" : ""}>${chapterRows}</ol>
     </li>`;
   }).join("");
   const chapterWords = state.project.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
-  $("#totalWords").textContent = chapterWords.toLocaleString();
+  $("#totalWords").textContent = window.MotuI18n?.formatNumber(chapterWords) || chapterWords.toLocaleString();
 }
 
 function renderEditor() {
@@ -1632,10 +1647,10 @@ function renderEditor() {
   ensureEditorHistory(chapter);
   const chapterIndex = chapterNumberInVolume(chapter);
   $("#chapterIndex").textContent = `CHAPTER ${String(chapterIndex).padStart(2, "0")}`;
-  $("#chapterSubtitle").textContent = "在安静里，把故事写下来。";
+  $("#chapterSubtitle").textContent = tr("在安静里，把故事写下来。");
   $("#chapterTitleInput").value = chapter.title;
   $("#chapterContent").innerHTML = markdownToEditorHtml(chapter.content);
-  $("#chapterWords").textContent = `${wordCount(chapter.content)} 字`;
+  $("#chapterWords").textContent = formatCount("words", wordCount(chapter.content), `${wordCount(chapter.content)} 字`);
   renderLinkedNodes();
   updateHistoryButtons();
   requestAnimationFrame(resizeManuscript);
@@ -1648,10 +1663,10 @@ function renderLinkedNodes() {
   const nodeMap = new Map(state.project.nodes.map(node => [node.id, node.label]));
   const storyMapNames = new Map(state.project.maps.map(storyMap => [storyMap.id, storyMap.title]));
   const pills = [
-    ...nodes.map(node => `<button class="linked-node-pill" type="button" data-linked-node-id="${node.id}">图形 · ${escapeHtml(node.label)} · ${escapeHtml(storyMapNames.get(node.map_id) || "故事地图")}</button>`),
-    ...edges.map(edge => `<button class="linked-node-pill linked-edge-pill" type="button" data-linked-edge-id="${edge.id}">箭头 · ${escapeHtml(nodeMap.get(edge.source_id) || "起点")} → ${escapeHtml(nodeMap.get(edge.target_id) || "终点")} · ${escapeHtml(storyMapNames.get(edge.map_id) || "故事地图")}</button>`),
+    ...nodes.map(node => `<button class="linked-node-pill" type="button" data-linked-node-id="${node.id}">${escapeHtml(tr("图形"))} · ${escapeHtml(node.label)} · ${escapeHtml(storyMapNames.get(node.map_id) || tr("故事地图"))}</button>`),
+    ...edges.map(edge => `<button class="linked-node-pill linked-edge-pill" type="button" data-linked-edge-id="${edge.id}">${escapeHtml(tr("箭头"))} · ${escapeHtml(nodeMap.get(edge.source_id) || tr("起点"))} → ${escapeHtml(nodeMap.get(edge.target_id) || tr("终点"))} · ${escapeHtml(storyMapNames.get(edge.map_id) || tr("故事地图"))}</button>`),
   ];
-  $("#linkedNodeBar").innerHTML = pills.length ? `<span class="linked-node-label">关联故事地图</span>${pills.join("")}` : "";
+  $("#linkedNodeBar").innerHTML = pills.length ? `<span class="linked-node-label">${escapeHtml(tr("关联故事地图"))}</span>${pills.join("")}` : "";
 }
 
 function renderChapterOptions() {
@@ -1807,7 +1822,7 @@ function renderMap() {
     ${nodePortMarkup(node.shape)}
     <button class="node-menu-button" type="button" title="节点操作">•••</button>
     ${notes.length ? `<div class="node-notes-popover has-notes ${notes.some(note => note.locked) ? "has-locked" : ""}">${noteCards}</div>` : ""}
-    <div class="node-inner"><span class="node-type">${nodeTypeNames[node.node_type] || "节点"}</span>
+    <div class="node-inner"><span class="node-type">${escapeHtml(tr(nodeTypeNames[node.node_type] || "节点"))}</span>
     <strong class="node-label">${escapeHtml(node.label)}</strong>
     ${node.chapter_id ? `<span class="node-link">${escapeHtml(chapterMap.get(node.chapter_id) || "章节已删除")}</span>` : ""}
     </div>
@@ -2056,7 +2071,7 @@ async function addChapterToVolume(volumeId) {
     const chapterNumber = Math.max(volumeChapters.length, ...existingNumbers, 0) + 1;
     const chapter = await api(`/api/projects/${state.project.id}/chapters`, {
       method: "POST",
-      body: JSON.stringify({ title: `第 ${chapterNumber} 章`, volume_id: volumeId }),
+      body: JSON.stringify({ title: currentLanguage() === "en-US" ? `Chapter ${chapterNumber}` : `第 ${chapterNumber} 章`, volume_id: volumeId }),
     });
     state.project.chapters.push(chapter);
     sortProjectChapters();
@@ -3328,7 +3343,7 @@ function exportBookTxt() {
 
 function openNewVolumeDialog() {
   if (!requireProject("新建故事卷")) return;
-  $("#newVolumeTitle").value = `第 ${state.project.volumes.length + 1} 卷`;
+  $("#newVolumeTitle").value = currentLanguage() === "en-US" ? `Volume ${state.project.volumes.length + 1}` : `第 ${state.project.volumes.length + 1} 卷`;
   $("#newVolumeDialog").showModal();
   requestAnimationFrame(() => {
     $("#newVolumeTitle").focus();
@@ -3480,7 +3495,7 @@ function openStoryMapDialog(mapId = null) {
   const storyMap = state.project?.maps.find(item => item.id === mapId);
   $("#storyMapDialogTitle").textContent = storyMap ? "重命名故事地图" : "新建故事地图";
   $("#saveStoryMapButton").textContent = storyMap ? "保存名称" : "创建地图";
-  $("#storyMapNameInput").value = storyMap?.title || `故事地图 ${(state.project.maps || []).length + 1}`;
+  $("#storyMapNameInput").value = storyMap?.title || (currentLanguage() === "en-US" ? `Story Map ${(state.project.maps || []).length + 1}` : `故事地图 ${(state.project.maps || []).length + 1}`);
   $("#storyMapDialog").showModal();
   requestAnimationFrame(() => $("#storyMapNameInput").select());
 }
@@ -3563,7 +3578,7 @@ async function addNode(type = "plot", shape = "rounded", position = null) {
       ellipse: "开始 / 结束", parallelogram: "输入 / 输出", hexagon: "新准备",
       document: "新文档", cylinder: "新数据",
     };
-    const node = await api(`/api/projects/${state.project.id}/nodes`, { method: "POST", body: JSON.stringify({ label: shapeNames[shape] || "新节点", node_type: type, shape, color: nodeTypeColors[type], x, y, note: "", chapter_id: null, map_id: state.activeMapId }) });
+    const node = await api(`/api/projects/${state.project.id}/nodes`, { method: "POST", body: JSON.stringify({ label: tr(shapeNames[shape] || "新节点"), node_type: type, shape, color: nodeTypeColors[type], x, y, note: "", chapter_id: null, map_id: state.activeMapId }) });
     state.project.nodes.push(node);
     state.selectedNodeId = node.id;
     state.selectedNodeIds = new Set([node.id]);
@@ -4638,6 +4653,7 @@ function bindEvents() {
   });
   $("#editorMapButton").addEventListener("click", () => switchView("map"));
   $("#settingsButton").addEventListener("click", () => $("#settingsDialog").showModal());
+  $("#languageSelect").addEventListener("change", event => window.MotuI18n?.setLanguage(event.currentTarget.value));
   $("#testConnection").addEventListener("click", testConnection);
   $("#saveSettings").addEventListener("click", saveSettings);
   $("#projectPicker").addEventListener("click", openProjectDialog);
@@ -4671,10 +4687,10 @@ function bindEvents() {
           inner.className = "node-inner";
           const typeLabel = document.createElement("span");
           typeLabel.className = "node-type";
-          typeLabel.textContent = "情节";
+          typeLabel.textContent = tr("情节");
           const title = document.createElement("span");
           title.className = "node-label";
-          title.textContent = previewLabels[button.dataset.shape] || "新节点";
+          title.textContent = tr(previewLabels[button.dataset.shape] || "新节点");
           inner.append(typeLabel, title);
           dragPreview.append(inner);
           document.body.append(dragPreview);
@@ -4920,7 +4936,7 @@ async function createProject() {
   const input = $("#newProjectTitle"); const title = input.value.trim();
   if (!title) { input.focus(); return; }
   try {
-    const project = await api("/api/projects", { method: "POST", body: JSON.stringify({ title, description: "" }) });
+    const project = await api("/api/projects", { method: "POST", body: JSON.stringify({ title, description: "", locale: currentLanguage() }) });
     state.projects.unshift(project); input.value = ""; $("#projectDialog").close(); await loadProject(project.id); toast("新作品已创建");
   } catch (error) { toast(error.message); }
 }

@@ -1,0 +1,64 @@
+{
+  "language": "zh-CN",
+  "messages": {
+    "app": { "name": "leeroboer 小说编辑器" },
+    "common": {
+      "cancel": "取消",
+      "close": "关闭",
+      "delete": "删除",
+      "save": "保存",
+      "unknown": "未知",
+      "requestFailed": "请求失败（{{status}}）"
+    },
+    "language": { "label": "界面语言", "hint": "切换语言后页面会自动重新加载。" },
+    "connection": {
+      "connecting": "正在连接",
+      "connected": "已同步",
+      "failed": "连接失败",
+      "loading": "正在载入",
+      "unavailable": "无法连接服务器，请检查地址、HTTPS 与跨域设置",
+      "serverMissing": "尚未连接写作服务器",
+      "versionTooOld": "后端版本 {{version}} 过旧，当前前端需要 {{required}} 或更高版本。请停止旧服务后重新运行 python dev.py"
+    },
+    "defaults": {
+      "project": "我的第一部小说",
+      "volume": "第一卷",
+      "chapter": "第一章",
+      "storyMap": "主故事线",
+      "newStoryMap": "新故事地图",
+      "newVolume": "新卷",
+      "newChapter": "新章节"
+    },
+    "units": {
+      "words": "{{count}} 字",
+      "chapters": "{{count}} 章",
+      "nodes": "{{count}} 个节点"
+    },
+    "errors": {
+      "AUTH_INVALID": "API Key 无效或缺失",
+      "PROJECT_NOT_FOUND": "作品不存在",
+      "MAP_NOT_FOUND": "故事地图不存在",
+      "MAP_NOT_IN_PROJECT": "故事地图不存在或不属于当前作品",
+      "VOLUME_NOT_FOUND": "故事卷不存在",
+      "VOLUME_NOT_IN_PROJECT": "故事卷不存在或不属于当前作品",
+      "CHAPTER_NOT_FOUND": "章节不存在",
+      "NODE_NOT_FOUND": "节点不存在",
+      "NOTE_NOT_FOUND": "便签不存在",
+      "EDGE_NOT_FOUND": "连线不存在",
+      "NO_UPDATE_FIELDS": "没有需要更新的字段",
+      "SELF_EDGE": "不能连接节点自身",
+      "DUPLICATE_EDGE": "这两个节点已经连接",
+      "KEEP_ONE_MAP": "作品至少需要保留一张故事地图",
+      "KEEP_ONE_VOLUME": "作品至少需要保留一个故事卷",
+      "KEEP_ONE_CHAPTER": "作品至少需要保留一个章节",
+      "EDGE_NODE_NOT_IN_PROJECT": "连线节点不属于当前作品",
+      "CROSS_MAP_EDGE": "不能连接不同故事地图中的节点",
+      "CHAPTER_NOT_IN_PROJECT": "链接的章节不属于当前作品",
+      "PACKAGE_DUPLICATE_IDENTIFIER": "项目包中包含重复的{{entity}}标识",
+      "MARKDOWN_READ_FAILED": "无法读取“{{name}}”：请使用 UTF-8 编码且不要加密",
+      "VALIDATION_ERROR": "请求参数无效",
+      "REQUEST_FAILED": "请求失败（{{status}}）"
+    }
+  },
+  "source": {}
+}
