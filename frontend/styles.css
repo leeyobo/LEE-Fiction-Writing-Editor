@@ -103,6 +103,14 @@ h2 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
 .volume-collapse-button:hover { color: #1d4ed8; background: #e8f0ff; }
 .volume-collapse-button:focus-visible { outline: 2px solid rgba(37,99,235,.35); outline-offset: 1px; }
 .volume-label-info small { padding: 2px 6px; border-radius: 999px; color: #6480a6; background: rgba(255,255,255,.72); font-size: 10px; }
+.volume-chapter-count-compact { display: none; }
+html[lang="en-US"] .volume-chapter-count-compact { display: inline; }
+html[lang="en-US"] .volume-chapter-count-full { display: none; }
+html[lang="en-US"] .volume-chapter-count:hover .volume-chapter-count-compact,
+html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-compact { display: none; }
+html[lang="en-US"] .volume-chapter-count:hover .volume-chapter-count-full,
+html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-full { display: inline; }
+.volume-chapter-count:focus-visible { outline: 2px solid rgba(37,99,235,.35); outline-offset: 1px; }
 .volume-label-info strong { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .volume-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .14s ease; }
 .volume-group:hover .volume-actions, .volume-group:focus-within .volume-actions { opacity: 1; pointer-events: auto; }

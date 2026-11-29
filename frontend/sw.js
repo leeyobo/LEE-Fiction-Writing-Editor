@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v74-i18n-dynamic-actions";
+const CACHE = "leeroboer-shell-v76-hover-chapter-count";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL))));
