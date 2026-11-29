@@ -8,4 +8,12 @@ data/
 .env
 .DS_Store
 Thumbs.db
+node_modules/
+build/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+src-tauri/icons/*
+!src-tauri/icons/.gitkeep
 

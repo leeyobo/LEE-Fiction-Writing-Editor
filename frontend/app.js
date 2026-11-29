@@ -1,6 +1,8 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.16.0";
+const DESKTOP_API_URL = "http://127.0.0.1:17832";
+const isDesktopRuntime = () => Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
 const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
 const currentLanguage = () => window.MotuI18n?.language || "zh-CN";
 const tr = source => window.MotuI18n?.translateSource(source) || source;
@@ -8,7 +10,7 @@ const formatCount = (unit, count, fallback) => t(`units.${unit}`, { count: windo
 
 const state = {
   config: {
-    serverUrl: localStorage.getItem("motu.serverUrl") || "http://localhost:8000",
+    serverUrl: localStorage.getItem("motu.serverUrl") || (isDesktopRuntime() ? DESKTOP_API_URL : "http://localhost:8000"),
     apiKey: localStorage.getItem("motu.apiKey") || "",
   },
   projects: [],
@@ -1468,7 +1470,22 @@ async function boot() {
   $("#apiKey").value = state.config.apiKey;
   $("#languageSelect").value = currentLanguage();
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
+  await waitForDesktopBackend();
   await connect();
+}
+
+async function waitForDesktopBackend(maxAttempts = 80) {
+  if (!isDesktopRuntime() || normalizedServerUrl() !== DESKTOP_API_URL) return;
+  setSaveState(t("connection.connecting", {}, "正在连接"), "saving");
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(`${DESKTOP_API_URL}/api/health`, { cache: "no-store" });
+      if (response.ok) return;
+    } catch (_) {
+      // PyInstaller one-file executables need a moment to unpack on first launch.
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
 }
 
 async function connect() {

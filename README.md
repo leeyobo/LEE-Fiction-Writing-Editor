@@ -66,6 +66,11 @@
                  │
                  ▼
            SQLite 数据文件
+
+Windows 桌面版（Tauri）
+        │ 自动启动本地 FastAPI sidecar
+        ▼
+系统应用数据目录中的 SQLite
 ```
 
 核心数据被拆分为作品、章节、故事地图、节点和连线，而不是把思维导图保存成一张无法查询的图片。详细设计见 [架构说明](docs/architecture.md)。
@@ -75,6 +80,7 @@
 | 前端 | HTML、CSS、JavaScript、PWA | 无构建依赖，可部署到任意静态托管 |
 | 后端 | Python、FastAPI | 提供 REST API 与自动生成的 OpenAPI 文档 |
 | 存储 | SQLite | 适合个人自托管，数据保存在单个文件中 |
+| 桌面端 | Tauri v2 + PyInstaller sidecar | Windows 安装包、本地 API 与本地 SQLite |
 | 部署 | Docker Compose | 一条命令启动后端服务 |
 
 ## 快速开始
@@ -114,6 +120,20 @@ python -m http.server 5173 --directory frontend
 浏览器访问 `http://localhost:5173`。默认后端地址为 `http://localhost:8000`，也可以在界面的“服务器设置”中改成远程服务器。
 
 后端接口文档：`http://localhost:8000/docs`
+
+### Windows 桌面版
+
+桌面版默认使用内置 FastAPI 服务和系统应用数据目录中的 SQLite，无需用户单独部署后端或安装 Python。开发与构建命令：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-desktop.txt
+npm install
+npm run desktop:dev
+# 生成 NSIS 安装包
+npm run desktop:build
+```
+
+构建机器还需要 Rust stable。完整说明见 [Tauri 桌面版文档](docs/desktop.md)。
 
 ## 部署
 
@@ -159,6 +179,9 @@ LEE-Fiction-Writing-Editor/
 │  ├─ styles.css           # 响应式视觉样式
 │  ├─ manifest*.webmanifest # 中英文 PWA 安装信息
 │  └─ sw.js                # PWA 缓存
+├─ src-tauri/               # Tauri v2 桌面壳与 sidecar 生命周期
+├─ scripts/build_sidecar.py # PyInstaller sidecar 构建脚本
+├─ package.json             # 桌面开发与打包命令
 ├─ docs/architecture.md
 └─ docker-compose.yml
 ```
