@@ -29,6 +29,7 @@
         </nav>
         <div class="top-actions">
           <button id="nightModeButton" class="icon-button night-mode-button" type="button" title="切换到夜间模式" aria-label="切换到夜间模式" aria-pressed="false">◐</button>
+          <button id="appSettingsButton" class="icon-button app-settings-button" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" aria-controls="appSettingsDialog">⚙</button>
           <button id="settingsButton" class="primary-quiet" type="button">服务器设置</button>
         </div>
       </header>
@@ -241,12 +242,18 @@
       </nav>
     </div>
 
+    <dialog id="appSettingsDialog" class="modal preference-modal">
+      <form method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">PREFERENCES</p><h2>设置</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <label><span data-i18n="language.label">界面语言</span><select id="languageSelect"><option value="zh-CN">简体中文</option><option value="en-US">English</option></select></label>
+        <p class="connection-help" data-i18n="language.hint">切换语言后页面会自动重新加载。</p>
+      </form>
+    </dialog>
+
     <dialog id="settingsDialog" class="modal">
       <form method="dialog">
         <div class="modal-heading"><div><p class="eyebrow">SELF-HOSTED</p><h2>连接你的写作服务器</h2></div><button value="cancel" type="submit">×</button></div>
         <p class="modal-copy">服务器只保存你的作品数据。地址和密钥仅存储在这台设备的浏览器中。</p>
-        <label><span data-i18n="language.label">界面语言</span><select id="languageSelect"><option value="zh-CN">简体中文</option><option value="en-US">English</option></select></label>
-        <p class="connection-help" data-i18n="language.hint">切换语言后页面会自动重新加载。</p>
         <label>服务器地址<input id="serverUrl" type="url" placeholder="https://fiction.example.com" required /></label>
         <label>API Key（可选）<input id="apiKey" type="password" autocomplete="off" placeholder="后端未设置时留空" /></label>
         <div id="connectionResult" class="connection-result"></div>

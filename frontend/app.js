@@ -1560,7 +1560,7 @@ function renderStoryMaps() {
     return `<li class="story-map-item ${mapViewActive && storyMap.id === state.activeMapId ? "active" : ""}" data-story-map-id="${storyMap.id}" title="${escapeHtml(storyMap.title)} · ${escapeHtml(formatCount("nodes", nodeCount, `${nodeCount} 个节点`))}">
       <span class="story-map-icon" aria-hidden="true">◇</span>
       <span class="story-map-name">${escapeHtml(storyMap.title)}</span>
-      <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="重命名地图">改名</button><button type="button" data-delete-map="${storyMap.id}" title="${maps.length <= 1 ? "作品至少需要保留一张地图" : "删除地图"}" ${maps.length <= 1 ? "disabled" : ""}>删除</button></span>
+      <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="${escapeHtml(tr("重命名地图"))}">${escapeHtml(tr("改名"))}</button><button type="button" data-delete-map="${storyMap.id}" title="${escapeHtml(tr(maps.length <= 1 ? "作品至少需要保留一张地图" : "删除地图"))}" ${maps.length <= 1 ? "disabled" : ""}>${escapeHtml(tr("删除"))}</button></span>
     </li>`;
   }).join("");
   const current = activeStoryMap();
@@ -3493,8 +3493,8 @@ function openStoryMapDialog(mapId = null) {
   if (!requireProject(mapId ? "编辑故事地图" : "新建故事地图")) return;
   state.editingMapId = mapId;
   const storyMap = state.project?.maps.find(item => item.id === mapId);
-  $("#storyMapDialogTitle").textContent = storyMap ? "重命名故事地图" : "新建故事地图";
-  $("#saveStoryMapButton").textContent = storyMap ? "保存名称" : "创建地图";
+  $("#storyMapDialogTitle").textContent = tr(storyMap ? "重命名故事地图" : "新建故事地图");
+  $("#saveStoryMapButton").textContent = tr(storyMap ? "保存名称" : "创建地图");
   $("#storyMapNameInput").value = storyMap?.title || (currentLanguage() === "en-US" ? `Story Map ${(state.project.maps || []).length + 1}` : `故事地图 ${(state.project.maps || []).length + 1}`);
   $("#storyMapDialog").showModal();
   requestAnimationFrame(() => $("#storyMapNameInput").select());
@@ -4652,6 +4652,7 @@ function bindEvents() {
     if (state.split.open && $("#writeView").classList.contains("active")) setSplitPaneWidth(state.split.width);
   });
   $("#editorMapButton").addEventListener("click", () => switchView("map"));
+  $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#settingsButton").addEventListener("click", () => $("#settingsDialog").showModal());
   $("#languageSelect").addEventListener("change", event => window.MotuI18n?.setLanguage(event.currentTarget.value));
   $("#testConnection").addEventListener("click", testConnection);
@@ -5098,7 +5099,7 @@ function mobileNavigate(target) {
   $$(".view-panel").forEach(panel => panel.classList.remove("mobile-active"));
   if (target === "chapters") $(".chapter-panel").classList.add("mobile-active");
   else if (target === "map") { $(".inspector").classList.add("hidden"); $("#mapView").classList.add("active", "mobile-active"); requestAnimationFrame(renderMap); }
-  else if (target === "settings") $("#settingsDialog").showModal();
+  else if (target === "settings") $("#appSettingsDialog").showModal();
   else $("#writeView").classList.add("active", "mobile-active");
 }
 

@@ -37,7 +37,7 @@ const intentionallyNative = new Set(["简体中文"]);
 const missing = [...candidates].filter(value => !en.source[value] && !semanticText.has(value) && !intentionallyNative.has(value));
 assert.deepEqual(missing, [], `untranslated static strings: ${missing.join(", ")}`);
 
-for (const dynamicLabel of ["修改", "章节", "删卷", "新建章节", "删除章节", "删除故事卷"]) {
+for (const dynamicLabel of ["修改", "改名", "重命名地图", "重命名故事地图", "保存名称", "删除地图", "作品至少需要保留一张地图", "章节", "删卷", "新建章节", "删除章节", "删除故事卷"]) {
   assert.ok(en.source[dynamicLabel], `missing dynamic translation: ${dynamicLabel}`);
 }
 
