@@ -1,6 +1,6 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-const REQUIRED_API_VERSION = "0.16.0";
+const REQUIRED_API_VERSION = "0.17.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 const isDesktopRuntime = () => Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
 const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
@@ -734,7 +734,12 @@ function renderSplitPane() {
   if (!state.project) return;
   renderSplitChapterOptions();
   const chapter = state.project.chapters.find(item => item.id === state.split.chapterId);
-  if (!chapter) return;
+  if (!chapter) {
+    $("#splitChapterIndex").textContent = "CHAPTER --";
+    $("#splitChapterTitle").textContent = tr("尚无章节");
+    $("#splitChapterContent").innerHTML = `<p class="split-empty">${escapeHtml(tr("新建章节后即可在这里预览正文。"))}</p>`;
+    return;
+  }
   const index = chapterNumberInVolume(chapter);
   const content = chapter.id === state.activeChapterId ? editorToMarkdown() : (chapter.content || "");
   $("#splitChapterIndex").textContent = `CHAPTER ${String(index).padStart(2, "0")}`;
@@ -1527,6 +1532,10 @@ async function loadProject(projectId) {
   if (!state.project.chapters.some(chapter => chapter.id === state.activeChapterId)) {
     state.activeChapterId = state.project.chapters[0]?.id || null;
   }
+  if (!state.project.chapters.length) {
+    state.split.open = false;
+    state.split.chapterId = null;
+  }
   state.selectedNodeId = null;
   state.selectedNodeIds.clear();
   state.selectedEdgeId = null;
@@ -1577,7 +1586,7 @@ function renderStoryMaps() {
     return `<li class="story-map-item ${mapViewActive && storyMap.id === state.activeMapId ? "active" : ""}" data-story-map-id="${storyMap.id}" title="${escapeHtml(storyMap.title)} · ${escapeHtml(formatCount("nodes", nodeCount, `${nodeCount} 个节点`))}">
       <span class="story-map-icon" aria-hidden="true">◇</span>
       <span class="story-map-name">${escapeHtml(storyMap.title)}</span>
-      <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="${escapeHtml(tr("重命名地图"))}">${escapeHtml(tr("改名"))}</button><button type="button" data-delete-map="${storyMap.id}" title="${escapeHtml(tr(maps.length <= 1 ? "作品至少需要保留一张地图" : "删除地图"))}" ${maps.length <= 1 ? "disabled" : ""}>${escapeHtml(tr("删除"))}</button></span>
+      <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="${escapeHtml(tr("重命名地图"))}">${escapeHtml(tr("改名"))}</button><button type="button" data-delete-map="${storyMap.id}" title="${escapeHtml(tr("删除地图"))}">${escapeHtml(tr("删除"))}</button></span>
     </li>`;
   }).join("");
   const current = activeStoryMap();
@@ -1617,16 +1626,25 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
   $(".chapter-panel").classList.toggle("bulk-mode", state.chapterBulkMode);
   $("#chapterBatchButton").classList.toggle("active", state.chapterBulkMode);
   $("#chapterBatchButton").textContent = state.chapterBulkMode ? "完成" : "批量删除";
-  $("#chapterBatchButton").disabled = state.project.chapters.length <= 1;
+  $("#chapterBatchButton").disabled = state.project.chapters.length === 0;
   const chapters = state.project.chapters.filter(chapter => chapterMatchesFilter(chapter, filter));
-  const totalVolumes = state.project.volumes.length;
   const writeViewActive = $("#writeView")?.classList.contains("active");
   const visibleVolumes = filter
     ? state.project.volumes.filter(volume => chapters.some(chapter => chapter.volume_id === volume.id))
     : state.project.volumes;
-  $("#chapterList").innerHTML = visibleVolumes.map(volume => {
-    const volumeChapters = chapters.filter(chapter => chapter.volume_id === volume.id);
-    const allVolumeChapters = state.project.chapters.filter(chapter => chapter.volume_id === volume.id);
+  const volumeIds = new Set(state.project.volumes.map(volume => volume.id));
+  const unassignedChapters = chapters.filter(chapter => !volumeIds.has(chapter.volume_id));
+  const allUnassignedChapters = state.project.chapters.filter(chapter => !volumeIds.has(chapter.volume_id));
+  const volumeGroups = [
+    ...visibleVolumes,
+    ...(allUnassignedChapters.length && (!filter || unassignedChapters.length)
+      ? [{ id: "__unassigned__", title: tr("未分卷"), virtual: true }]
+      : []),
+  ];
+  const renderedGroups = volumeGroups.map(volume => {
+    const matchesVolume = chapter => volume.virtual ? !volumeIds.has(chapter.volume_id) : chapter.volume_id === volume.id;
+    const volumeChapters = chapters.filter(matchesVolume);
+    const allVolumeChapters = state.project.chapters.filter(matchesVolume);
     const selectedVolumeChapters = allVolumeChapters.filter(chapter => state.selectedChapterIds.has(chapter.id));
     const allVolumeSelected = allVolumeChapters.length > 0 && selectedVolumeChapters.length === allVolumeChapters.length;
     const volumeTotal = allVolumeChapters.length;
@@ -1638,14 +1656,14 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
           ${state.chapterBulkMode ? `<input class="chapter-select" type="checkbox" data-chapter-select="${chapter.id}" aria-label="选择${escapeHtml(chapter.title)}" ${checked ? "checked" : ""} />` : ""}
           <span class="chapter-number">${String(index).padStart(2, "0")}</span>
           <span class="chapter-copy"><strong>${escapeHtml(chapter.title)}</strong></span>
-          <span class="chapter-trailing"><span class="chapter-words">${wordCount(chapter.content)}</span><button class="chapter-action-button" type="button" data-rename-chapter="${chapter.id}" aria-label="${escapeHtml(tr("修改章节标题"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr("修改章节标题"))}">${escapeHtml(tr("修改"))}</button><button class="chapter-action-button" type="button" data-delete-chapter="${chapter.id}" aria-label="${escapeHtml(tr("删除章节"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr(state.project.chapters.length <= 1 ? "作品至少需要保留一个章节" : "删除章节"))}" ${state.project.chapters.length <= 1 ? "disabled" : ""}>${escapeHtml(tr("删除"))}</button></span>
+          <span class="chapter-trailing"><span class="chapter-words">${wordCount(chapter.content)}</span><button class="chapter-action-button" type="button" data-rename-chapter="${chapter.id}" aria-label="${escapeHtml(tr("修改章节标题"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr("修改章节标题"))}">${escapeHtml(tr("修改"))}</button><button class="chapter-action-button" type="button" data-delete-chapter="${chapter.id}" aria-label="${escapeHtml(tr("删除章节"))}：${escapeHtml(chapter.title)}" title="${escapeHtml(tr("删除章节"))}">${escapeHtml(tr("删除"))}</button></span>
         </div>
       </li>`;
     }).join("");
     const collapsed = !filter && state.collapsedVolumeIds.has(volume.id);
-    const volumeActions = state.chapterBulkMode
+    const volumeActions = volume.virtual ? "" : state.chapterBulkMode
       ? `<button class="volume-select-all-button" type="button" data-select-all-volume="${volume.id}" aria-pressed="${allVolumeSelected}" title="${allVolumeSelected ? "取消选择" : "选择"}${escapeHtml(volume.title)}的全部章节">${allVolumeSelected ? "取消全选" : "全选"}</button><button class="volume-delete-selected-button" type="button" data-delete-volume-selected="${volume.id}" ${selectedVolumeChapters.length ? "" : "disabled"} title="删除本卷选中的 ${selectedVolumeChapters.length} 个章节">删除所选</button>`
-      : `<button class="volume-add-chapter" type="button" data-add-chapter-volume="${volume.id}" title="${escapeHtml(tr("新建章节"))}">＋ ${escapeHtml(tr("章节"))}</button><button class="volume-delete-button" type="button" data-delete-volume="${volume.id}" title="${escapeHtml(tr("删除故事卷"))}" ${totalVolumes <= 1 ? "disabled" : ""}>${escapeHtml(tr("删卷"))}</button>`;
+      : `<button class="volume-add-chapter" type="button" data-add-chapter-volume="${volume.id}" title="${escapeHtml(tr("新建章节"))}">＋ ${escapeHtml(tr("章节"))}</button><button class="volume-delete-button" type="button" data-delete-volume="${volume.id}" title="${escapeHtml(tr("删除故事卷"))}">${escapeHtml(tr("删卷"))}</button>`;
     return `<li class="volume-group">
       <div class="volume-label">
         <div class="volume-label-info"><button class="volume-collapse-button" type="button" data-toggle-volume="${volume.id}" aria-controls="volume-chapters-${volume.id}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "展开" : "折叠"}${escapeHtml(volume.title)}">${collapsed ? "▸" : "▾"}</button><strong>${escapeHtml(volume.title)}</strong><small class="volume-chapter-count" tabindex="0" aria-label="${escapeHtml(formatCount("chapters", volumeTotal, `${volumeTotal} 章`))}"><span class="volume-chapter-count-compact">${escapeHtml(window.MotuI18n?.formatNumber(volumeTotal) || volumeTotal)}</span><span class="volume-chapter-count-full">${escapeHtml(formatCount("chapters", volumeTotal, `${volumeTotal} 章`))}</span></small></div>
@@ -1654,13 +1672,29 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
       <ol id="volume-chapters-${volume.id}" class="volume-chapter-list" ${collapsed ? "hidden" : ""}>${chapterRows}</ol>
     </li>`;
   }).join("");
+  $("#chapterList").innerHTML = renderedGroups || `<li class="chapter-list-empty">${escapeHtml(tr("尚无故事卷，点击“新建卷”开始。"))}</li>`;
   const chapterWords = state.project.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
   $("#totalWords").textContent = window.MotuI18n?.formatNumber(chapterWords) || chapterWords.toLocaleString();
 }
 
 function renderEditor() {
   const chapter = activeChapter();
-  if (!chapter) return;
+  if (!chapter) {
+    $("#splitViewButton").disabled = true;
+    $("#chapterIndex").textContent = "CHAPTER --";
+    $("#chapterSubtitle").textContent = tr("新建章节后开始写作。");
+    $("#chapterTitleInput").value = "";
+    $("#chapterTitleInput").disabled = true;
+    $("#chapterContent").contentEditable = "false";
+    $("#chapterContent").innerHTML = `<p class="split-empty">${escapeHtml(tr("当前没有章节。请先新建故事卷和章节。"))}</p>`;
+    $("#chapterWords").textContent = formatCount("words", 0, "0 字");
+    $("#linkedNodeBar").innerHTML = "";
+    updateHistoryButtons();
+    return;
+  }
+  $("#splitViewButton").disabled = false;
+  $("#chapterTitleInput").disabled = false;
+  $("#chapterContent").contentEditable = "true";
   ensureEditorHistory(chapter);
   const chapterIndex = chapterNumberInVolume(chapter);
   $("#chapterIndex").textContent = `CHAPTER ${String(chapterIndex).padStart(2, "0")}`;
@@ -1826,10 +1860,13 @@ function renderMinimap() {
 function renderMap() {
   if (!state.project) return;
   ensureCanvasState();
+  const hasActiveMap = Boolean(activeStoryMap());
   const nodesForMap = activeMapNodes();
   const edgesForMap = activeMapEdges();
   renderStoryMaps();
-  $("#clearCanvasButton").disabled = nodesForMap.length === 0 && edgesForMap.length === 0;
+  $$(".node-template").forEach(button => { button.disabled = !hasActiveMap; });
+  $("#connectButton").disabled = !hasActiveMap;
+  $("#clearCanvasButton").disabled = !hasActiveMap || (nodesForMap.length === 0 && edgesForMap.length === 0);
   const chapterMap = new Map(state.project.chapters.map(chapter => [chapter.id, chapter.title]));
   $("#nodeLayer").innerHTML = nodesForMap.map(node => {
     const notes = state.project.notes.filter(note => note.node_id === node.id);
@@ -1845,7 +1882,14 @@ function renderMap() {
     </div>
   </article>`;
   }).join("");
-  $("#mapEmpty").classList.toggle("hidden", nodesForMap.length > 0);
+  const empty = $("#mapEmpty");
+  empty.querySelector("h3").textContent = hasActiveMap ? tr("让故事在这里展开") : tr("当前没有故事地图");
+  empty.querySelector("p").textContent = hasActiveMap
+    ? tr("从上方工具箱拖入图形，用箭头连接，再为图形添加便签或章节链接。")
+    : tr("新建故事地图后，即可添加和连接图形。");
+  $("#emptyAddButton").textContent = hasActiveMap ? tr("添加第一个长方形") : tr("新建故事地图");
+  empty.classList.toggle("hidden", hasActiveMap && nodesForMap.length > 0);
+  if (!hasActiveMap) $("#minimapPanel").classList.add("hidden");
   requestAnimationFrame(applyCamera);
 }
 
@@ -2184,7 +2228,7 @@ async function selectProjectPackageFile(file) {
       || !Array.isArray(data.maps) || !Array.isArray(data.nodes) || !Array.isArray(data.edges) || !Array.isArray(data.notes)) {
       throw new Error("文件格式不受支持，请选择 leeroboer 导出的完整作品包");
     }
-    if (!data.volumes.length || !data.maps.length || data.volumes.length > 500 || data.chapters.length > 10000
+    if (data.volumes.length > 500 || data.chapters.length > 10000
       || data.maps.length > 100 || data.nodes.length > 50000 || data.edges.length > 100000 || data.notes.length > 100000) {
       throw new Error("项目包内容数量超出限制，请检查文件内容");
     }
@@ -3389,13 +3433,14 @@ async function saveNewVolume() {
 function openDeleteVolumeDialog(volumeId) {
   const volume = state.project?.volumes.find(item => item.id === volumeId);
   if (!volume) return;
-  if (state.project.volumes.length <= 1) { toast("作品至少需要保留一个故事卷"); return; }
   const chapters = state.project.chapters.filter(chapter => chapter.volume_id === volumeId);
   const target = state.project.volumes.find(item => item.id !== volumeId);
   state.pendingVolumeDeleteId = volumeId;
   $("#deleteVolumeSummary").textContent = `将删除“${volume.title}”。`;
   $("#deleteVolumeDetails").textContent = chapters.length
-    ? `其中 ${chapters.length} 个章节将移动到“${target.title}”，章节正文和故事地图链接会保留。`
+    ? (target
+      ? `其中 ${chapters.length} 个章节将移动到“${target.title}”，章节正文和故事地图链接会保留。`
+      : `其中 ${chapters.length} 个章节会保留为“未分卷”，章节正文和故事地图链接不会删除。`)
     : "这个故事卷没有章节。";
   $("#deleteVolumeDialog").showModal();
 }
@@ -3410,8 +3455,15 @@ async function deletePendingVolume() {
     state.project.volumes = state.project.volumes.filter(volume => volume.id !== volumeId);
     state.collapsedVolumeIds.delete(volumeId);
     localStorage.setItem(`motu.collapsedVolumes.${state.project.id}`, JSON.stringify([...state.collapsedVolumeIds]));
+    const destinationPositions = state.project.chapters
+      .filter(chapter => chapter.volume_id === (result.target_volume_id || null))
+      .map(chapter => chapter.position);
+    let nextDestinationPosition = (destinationPositions.length ? Math.max(...destinationPositions) : -1) + 1;
     state.project.chapters.forEach(chapter => {
-      if (chapter.volume_id === volumeId) chapter.volume_id = result.target_volume_id;
+      if (chapter.volume_id === volumeId) {
+        chapter.volume_id = result.target_volume_id || null;
+        chapter.position = nextDestinationPosition++;
+      }
     });
     sortProjectChapters();
     state.pendingVolumeDeleteId = null;
@@ -3421,7 +3473,9 @@ async function deletePendingVolume() {
     renderSplitPane();
     renderEditor();
     toast(result.moved_chapters
-      ? `故事卷已删除，${result.moved_chapters} 个章节已移动到其他卷`
+      ? (result.target_volume_id
+        ? `故事卷已删除，${result.moved_chapters} 个章节已移动到其他卷`
+        : `故事卷已删除，${result.moved_chapters} 个章节已保留为未分卷`)
       : "故事卷已删除");
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
@@ -3544,7 +3598,6 @@ async function saveStoryMap() {
 function openStoryMapDeleteDialog(mapId) {
   const storyMap = state.project?.maps.find(item => item.id === mapId);
   if (!storyMap) return;
-  if (state.project.maps.length <= 1) { toast("作品至少需要保留一张故事地图"); return; }
   const nodes = state.project.nodes.filter(node => node.map_id === mapId);
   const nodeIds = new Set(nodes.map(node => node.id));
   const edges = state.project.edges.filter(edge => edge.map_id === mapId);
@@ -3571,12 +3624,16 @@ async function deletePendingStoryMap() {
     state.pendingMapDeleteId = null;
     $("#storyMapDeleteDialog").close();
     if (state.activeMapId === mapId) {
-      state.activeMapId = state.project.maps[0].id;
-      localStorage.setItem(`motu.activeMapId.${state.project.id}`, state.activeMapId);
-      restoreMapView(state.activeMapId);
+      state.activeMapId = state.project.maps[0]?.id || null;
+      if (state.activeMapId) {
+        localStorage.setItem(`motu.activeMapId.${state.project.id}`, state.activeMapId);
+        restoreMapView(state.activeMapId);
+      } else {
+        localStorage.removeItem(`motu.activeMapId.${state.project.id}`);
+      }
     }
     clearCanvasSelection();
-    renderStoryMaps();
+    renderMap();
     renderLinkedNodes();
     toast("故事地图已删除，章节正文未受影响");
   } catch (error) { toast(error.message); }
@@ -3585,6 +3642,11 @@ async function deletePendingStoryMap() {
 
 async function addNode(type = "plot", shape = "rounded", position = null) {
   if (!requireProject("添加故事节点")) return;
+  if (!activeStoryMap()) {
+    toast("请先新建故事地图");
+    openStoryMapDialog();
+    return;
+  }
   const viewport = $("#mapViewport");
   ensureCanvasState();
   const x = position?.x ?? viewport.clientWidth / 2 - state.camera.x - 84 + (Math.random() - .5) * 100;
@@ -4828,7 +4890,10 @@ function bindEvents() {
     if (action === "delete") await deleteCanvasSelection();
     if (action === "clear") clearCanvasSelection();
   });
-  $("#emptyAddButton").addEventListener("click", () => addNode("plot", "rectangle"));
+  $("#emptyAddButton").addEventListener("click", () => {
+    if (activeStoryMap()) addNode("plot", "rectangle");
+    else openStoryMapDialog();
+  });
   $("#clearCanvasButton").addEventListener("click", openClearCanvasDialog);
   $("#confirmClearCanvasButton").addEventListener("click", clearActiveMapCanvas);
   $("#connectButton").addEventListener("click", event => {
@@ -4961,7 +5026,7 @@ async function createProject() {
 
 function toggleChapterBulkMode() {
   if (state.linkTargetNodeId) { toast("请先完成或取消章节链接"); return; }
-  if (!state.chapterBulkMode && state.project.chapters.length <= 1) { toast("作品至少需要保留一个章节"); return; }
+  if (!state.project.chapters.length) return;
   state.chapterBulkMode = !state.chapterBulkMode;
   state.selectedChapterIds.clear();
   renderChapters();
@@ -4972,7 +5037,6 @@ function openChapterDeleteDialog(chapterIds) {
   if (state.linkTargetNodeId) { toast("请先完成或取消章节链接"); return; }
   const ids = [...new Set(chapterIds)].filter(id => state.project.chapters.some(chapter => chapter.id === id));
   if (!ids.length) return;
-  if (state.project.chapters.length - ids.length < 1) { toast("作品至少需要保留一个章节"); return; }
   const deleted = new Set(ids);
   const chapters = state.project.chapters.filter(chapter => deleted.has(chapter.id));
   const nodeLinkCount = state.project.nodes.filter(node => deleted.has(node.chapter_id)).length;
@@ -5010,10 +5074,15 @@ async function deletePendingChapters() {
     state.project.nodes.forEach(node => { if (deleted.has(node.chapter_id)) node.chapter_id = null; });
     state.project.edges.forEach(edge => { if (deleted.has(edge.chapter_id)) edge.chapter_id = null; });
     if (deleted.has(state.activeChapterId)) {
-      state.activeChapterId = state.project.chapters[0].id;
-      localStorage.setItem("motu.activeChapterId", state.activeChapterId);
+      state.activeChapterId = state.project.chapters[0]?.id || null;
+      if (state.activeChapterId) localStorage.setItem("motu.activeChapterId", state.activeChapterId);
+      else localStorage.removeItem("motu.activeChapterId");
     }
     if (deleted.has(state.split.chapterId)) state.split.chapterId = defaultSplitChapterId();
+    if (!state.project.chapters.length) {
+      state.split.open = false;
+      state.split.chapterId = null;
+    }
     state.chapterBulkMode = false;
     state.selectedChapterIds.clear();
     state.pendingChapterDeleteIds = [];

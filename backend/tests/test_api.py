@@ -242,7 +242,7 @@ class ApiFlowTest(unittest.TestCase):
             remaining_scenes = connection.execute("SELECT COUNT(*) FROM scenes").fetchone()[0]
         self.assertEqual(remaining_scenes, 0)
 
-    def test_bulk_delete_chapters_keeps_one_and_detaches_map_links(self):
+    def test_bulk_delete_chapters_allows_empty_project_and_detaches_map_links(self):
         project = self.client.post(
             "/api/projects", json={"title": "Delete chapters", "description": ""}
         ).json()
@@ -277,11 +277,13 @@ class ApiFlowTest(unittest.TestCase):
         self.assertIsNone(next(node for node in remaining["nodes"] if node["id"] == source["id"])["chapter_id"])
         self.assertIsNone(remaining["edges"][0]["chapter_id"])
 
-        refused = self.client.post(
+        deleted_last = self.client.post(
             f"/api/projects/{project['id']}/chapters/bulk-delete",
             json={"chapter_ids": [first["id"]]},
         )
-        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(deleted_last.status_code, 200)
+        self.assertEqual(deleted_last.json(), {"chapters": 1})
+        self.assertEqual(self.client.get(f"/api/projects/{project['id']}").json()["chapters"], [])
 
     def test_story_maps_are_independent_and_delete_cascades_only_one_map(self):
         project = self.client.post(
@@ -332,8 +334,11 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(deleted.status_code, 204)
         after_delete = self.client.get(f"/api/projects/{project['id']}").json()
         self.assertEqual([item["id"] for item in after_delete["maps"]], [first_map["id"]])
-        refused = self.client.delete(f"/api/maps/{first_map['id']}")
-        self.assertEqual(refused.status_code, 409)
+        deleted_last = self.client.delete(f"/api/maps/{first_map['id']}")
+        self.assertEqual(deleted_last.status_code, 204)
+        self.assertEqual(self.client.get(f"/api/projects/{project['id']}").json()["maps"], [])
+        main.init_db()
+        self.assertEqual(self.client.get(f"/api/projects/{project['id']}").json()["maps"], [])
 
     def test_story_map_package_export_and_import_as_new_map(self):
         project = self.client.post(
@@ -624,8 +629,19 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(preserved["volume_id"], first_volume["id"])
         self.assertEqual(preserved["content"], "正文需要在删除卷后保留。")
 
-        refused = self.client.delete(f"/api/volumes/{first_volume['id']}")
-        self.assertEqual(refused.status_code, 409)
+        deleted_last = self.client.delete(f"/api/volumes/{first_volume['id']}")
+        self.assertEqual(deleted_last.status_code, 200)
+        self.assertIsNone(deleted_last.json()["target_volume_id"])
+        self.assertEqual(deleted_last.json()["moved_chapters"], 2)
+        without_volumes = self.client.get(f"/api/projects/{project['id']}").json()
+        self.assertEqual(without_volumes["volumes"], [])
+        self.assertTrue(all(chapter["volume_id"] is None for chapter in without_volumes["chapters"]))
+        preserved = next(chapter for chapter in without_volumes["chapters"] if chapter["id"] == moved_chapter["id"])
+        self.assertEqual(preserved["content"], "正文需要在删除卷后保留。")
+        main.init_db()
+        after_restart = self.client.get(f"/api/projects/{project['id']}").json()
+        self.assertEqual(after_restart["volumes"], [])
+        self.assertTrue(all(chapter["volume_id"] is None for chapter in after_restart["chapters"]))
 
     def test_import_txt_files_as_new_chapters_in_selected_volume(self):
         project = self.client.post(

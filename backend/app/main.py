@@ -158,16 +158,19 @@ def init_db() -> None:
             """
         )
         chapter_columns = {row["name"] for row in connection.execute("PRAGMA table_info(chapters)").fetchall()}
-        if "volume_id" not in chapter_columns:
+        needs_volume_backfill = "volume_id" not in chapter_columns
+        if needs_volume_backfill:
             connection.execute("ALTER TABLE chapters ADD COLUMN volume_id TEXT REFERENCES volumes(id) ON DELETE SET NULL")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_chapters_volume ON chapters(volume_id, position)")
         node_columns = {row["name"] for row in connection.execute("PRAGMA table_info(nodes)").fetchall()}
-        if "map_id" not in node_columns:
+        needs_node_map_backfill = "map_id" not in node_columns
+        if needs_node_map_backfill:
             connection.execute("ALTER TABLE nodes ADD COLUMN map_id TEXT REFERENCES story_maps(id) ON DELETE CASCADE")
         if "scene_id" not in node_columns:
             connection.execute("ALTER TABLE nodes ADD COLUMN scene_id TEXT REFERENCES scenes(id) ON DELETE SET NULL")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_nodes_scene ON nodes(scene_id)")
         edge_columns = {row["name"] for row in connection.execute("PRAGMA table_info(edges)").fetchall()}
+        needs_edge_map_backfill = "map_id" not in edge_columns
         edge_migrations = {
             "map_id": "ALTER TABLE edges ADD COLUMN map_id TEXT REFERENCES story_maps(id) ON DELETE CASCADE",
             "chapter_id": "ALTER TABLE edges ADD COLUMN chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL",
@@ -179,31 +182,32 @@ def init_db() -> None:
         for column, statement in edge_migrations.items():
             if column not in edge_columns:
                 connection.execute(statement)
-        project_rows = connection.execute("SELECT id, created_at, updated_at FROM projects").fetchall()
-        for project in project_rows:
-            story_map = connection.execute(
-                "SELECT id FROM story_maps WHERE project_id = ? ORDER BY position, created_at LIMIT 1",
-                (project["id"],),
-            ).fetchone()
-            if not story_map:
-                map_id = new_id("map")
+        if needs_node_map_backfill or needs_edge_map_backfill:
+            project_rows = connection.execute("SELECT id, created_at, updated_at FROM projects").fetchall()
+            for project in project_rows:
+                story_map = connection.execute(
+                    "SELECT id FROM story_maps WHERE project_id = ? ORDER BY position, created_at LIMIT 1",
+                    (project["id"],),
+                ).fetchone()
+                if not story_map:
+                    map_id = new_id("map")
+                    connection.execute(
+                        """INSERT INTO story_maps(id, project_id, title, position, created_at, updated_at)
+                           VALUES (?, ?, '主故事线', 0, ?, ?)""",
+                        (map_id, project["id"], project["created_at"], project["updated_at"]),
+                    )
+                else:
+                    map_id = story_map["id"]
                 connection.execute(
-                    """INSERT INTO story_maps(id, project_id, title, position, created_at, updated_at)
-                       VALUES (?, ?, '主故事线', 0, ?, ?)""",
-                    (map_id, project["id"], project["created_at"], project["updated_at"]),
+                    "UPDATE nodes SET map_id = ? WHERE project_id = ? AND map_id IS NULL",
+                    (map_id, project["id"]),
                 )
-            else:
-                map_id = story_map["id"]
-            connection.execute(
-                "UPDATE nodes SET map_id = ? WHERE project_id = ? AND map_id IS NULL",
-                (map_id, project["id"]),
-            )
-            connection.execute(
-                """UPDATE edges SET map_id = COALESCE(
-                       (SELECT n.map_id FROM nodes n WHERE n.id = edges.source_id), ?
-                   ) WHERE project_id = ? AND map_id IS NULL""",
-                (map_id, project["id"]),
-            )
+                connection.execute(
+                    """UPDATE edges SET map_id = COALESCE(
+                           (SELECT n.map_id FROM nodes n WHERE n.id = edges.source_id), ?
+                       ) WHERE project_id = ? AND map_id IS NULL""",
+                    (map_id, project["id"]),
+                )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_nodes_map ON nodes(map_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_edges_map ON edges(map_id)")
         scene_projects = connection.execute(
@@ -226,11 +230,11 @@ def init_db() -> None:
                 for scene in scenes:
                     promoted_id = new_id("chapter")
                     connection.execute(
-                        """INSERT INTO chapters(id, project_id, title, content, position, created_at, updated_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        """INSERT INTO chapters(id, project_id, volume_id, title, content, position, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
-                            promoted_id, project_id, scene["title"], scene["content"], next_position,
-                            scene["created_at"], scene["updated_at"],
+                            promoted_id, project_id, chapter["volume_id"], scene["title"], scene["content"],
+                            next_position, scene["created_at"], scene["updated_at"],
                         ),
                     )
                     connection.execute(
@@ -240,25 +244,26 @@ def init_db() -> None:
                     next_position += 1
             connection.execute("DELETE FROM scenes WHERE project_id = ?", (project_id,))
             connection.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now(), project_id))
-        volume_projects = connection.execute("SELECT id, created_at, updated_at FROM projects").fetchall()
-        for project in volume_projects:
-            volume = connection.execute(
-                "SELECT id FROM volumes WHERE project_id = ? ORDER BY position, created_at LIMIT 1",
-                (project["id"],),
-            ).fetchone()
-            if not volume:
-                volume_id = new_id("volume")
+        if needs_volume_backfill:
+            volume_projects = connection.execute("SELECT id, created_at, updated_at FROM projects").fetchall()
+            for project in volume_projects:
+                volume = connection.execute(
+                    "SELECT id FROM volumes WHERE project_id = ? ORDER BY position, created_at LIMIT 1",
+                    (project["id"],),
+                ).fetchone()
+                if not volume:
+                    volume_id = new_id("volume")
+                    connection.execute(
+                        """INSERT INTO volumes(id, project_id, title, position, created_at, updated_at)
+                           VALUES (?, ?, '第一卷', 0, ?, ?)""",
+                        (volume_id, project["id"], project["created_at"], project["updated_at"]),
+                    )
+                else:
+                    volume_id = volume["id"]
                 connection.execute(
-                    """INSERT INTO volumes(id, project_id, title, position, created_at, updated_at)
-                       VALUES (?, ?, '第一卷', 0, ?, ?)""",
-                    (volume_id, project["id"], project["created_at"], project["updated_at"]),
+                    "UPDATE chapters SET volume_id = ? WHERE project_id = ? AND volume_id IS NULL",
+                    (volume_id, project["id"]),
                 )
-            else:
-                volume_id = volume["id"]
-            connection.execute(
-                "UPDATE chapters SET volume_id = ? WHERE project_id = ? AND volume_id IS NULL",
-                (volume_id, project["id"]),
-            )
         connection.execute(
             """INSERT INTO node_notes(id, project_id, node_id, content, locked, position, created_at, updated_at)
                SELECT 'note_' || lower(hex(randomblob(16))), n.project_id, n.id, n.note, 0, 0, n.updated_at, n.updated_at
@@ -520,9 +525,9 @@ class ProjectPackage(BaseModel):
     version: int = Field(default=1, ge=1, le=1)
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
-    volumes: List[ProjectPackageVolume] = Field(min_length=1, max_length=500)
+    volumes: List[ProjectPackageVolume] = Field(default_factory=list, max_length=500)
     chapters: List[ProjectPackageChapter] = Field(default_factory=list, max_length=10000)
-    maps: List[ProjectPackageMap] = Field(min_length=1, max_length=100)
+    maps: List[ProjectPackageMap] = Field(default_factory=list, max_length=100)
     nodes: List[ProjectPackageNode] = Field(default_factory=list, max_length=50000)
     edges: List[ProjectPackageEdge] = Field(default_factory=list, max_length=100000)
     notes: List[ProjectPackageNote] = Field(default_factory=list, max_length=100000)
@@ -544,9 +549,6 @@ ERROR_CODE_BY_DETAIL = {
     "没有需要更新的字段": "NO_UPDATE_FIELDS",
     "不能连接节点自身": "SELF_EDGE",
     "这两个节点已经连接": "DUPLICATE_EDGE",
-    "作品至少需要保留一张故事地图": "KEEP_ONE_MAP",
-    "作品至少需要保留一个故事卷": "KEEP_ONE_VOLUME",
-    "作品至少需要保留一个章节": "KEEP_ONE_CHAPTER",
     "连线节点不属于当前作品": "EDGE_NODE_NOT_IN_PROJECT",
     "不能连接不同故事地图中的节点": "CROSS_MAP_EDGE",
     "链接的章节不属于当前作品": "CHAPTER_NOT_IN_PROJECT",
@@ -579,7 +581,7 @@ def coded_http_detail(detail, status_code: int) -> dict:
 app = FastAPI(
     title="leeroboer Writing Studio API",
     description="章节、故事地图节点和关系的自托管 API",
-    version="0.16.0",
+    version="0.17.0",
 )
 app.add_middleware(
     CORSMiddleware,
@@ -624,7 +626,7 @@ def startup() -> None:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "lee-fiction-api", "version": "0.16.0"}
+    return {"ok": True, "service": "lee-fiction-api", "version": "0.17.0"}
 
 
 @app.get("/api/projects", dependencies=[Depends(authorize)])
@@ -1234,11 +1236,6 @@ def delete_story_map(map_id: str):
         story_map = connection.execute("SELECT project_id FROM story_maps WHERE id = ?", (map_id,)).fetchone()
         if not story_map:
             raise HTTPException(status_code=404, detail="故事地图不存在")
-        count = connection.execute(
-            "SELECT COUNT(*) AS count FROM story_maps WHERE project_id = ?", (story_map["project_id"],)
-        ).fetchone()["count"]
-        if count <= 1:
-            raise HTTPException(status_code=409, detail="作品至少需要保留一张故事地图")
         connection.execute("DELETE FROM story_maps WHERE id = ?", (map_id,))
         remaining = connection.execute(
             "SELECT id FROM story_maps WHERE project_id = ? ORDER BY position, created_at",
@@ -1327,21 +1324,30 @@ def delete_volume(volume_id: str):
             "SELECT id FROM volumes WHERE project_id = ? ORDER BY position, created_at",
             (volume["project_id"],),
         ).fetchall()
-        if len(volumes) <= 1:
-            raise HTTPException(status_code=409, detail="作品至少需要保留一个故事卷")
-        target_volume_id = next(item["id"] for item in volumes if item["id"] != volume_id)
+        target_volume_id = next((item["id"] for item in volumes if item["id"] != volume_id), None)
         chapters = connection.execute(
             "SELECT id FROM chapters WHERE volume_id = ? ORDER BY position, created_at", (volume_id,)
         ).fetchall()
-        next_position = connection.execute(
-            "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM chapters WHERE volume_id = ?",
-            (target_volume_id,),
-        ).fetchone()["position"]
-        for offset, chapter in enumerate(chapters):
-            connection.execute(
-                "UPDATE chapters SET volume_id = ?, position = ? WHERE id = ?",
-                (target_volume_id, next_position + offset, chapter["id"]),
-            )
+        if target_volume_id:
+            next_position = connection.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM chapters WHERE volume_id = ?",
+                (target_volume_id,),
+            ).fetchone()["position"]
+            for offset, chapter in enumerate(chapters):
+                connection.execute(
+                    "UPDATE chapters SET volume_id = ?, position = ? WHERE id = ?",
+                    (target_volume_id, next_position + offset, chapter["id"]),
+                )
+        else:
+            next_position = connection.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM chapters WHERE project_id = ? AND volume_id IS NULL",
+                (volume["project_id"],),
+            ).fetchone()["position"]
+            for offset, chapter in enumerate(chapters):
+                connection.execute(
+                    "UPDATE chapters SET volume_id = NULL, position = ? WHERE id = ?",
+                    (next_position + offset, chapter["id"]),
+                )
         connection.execute("DELETE FROM volumes WHERE id = ?", (volume_id,))
         remaining_volumes = connection.execute(
             "SELECT id FROM volumes WHERE project_id = ? ORDER BY position, created_at",
@@ -1592,15 +1598,25 @@ def update_chapter(chapter_id: str, payload: ChapterUpdate):
 @app.delete("/api/chapters/{chapter_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_chapter(chapter_id: str):
     with db() as connection:
-        chapter = connection.execute("SELECT project_id FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+        chapter = connection.execute(
+            "SELECT project_id, volume_id FROM chapters WHERE id = ?", (chapter_id,)
+        ).fetchone()
         if not chapter:
             raise HTTPException(status_code=404, detail="章节不存在")
-        count = connection.execute(
-            "SELECT COUNT(*) AS count FROM chapters WHERE project_id = ?", (chapter["project_id"],)
-        ).fetchone()["count"]
-        if count <= 1:
-            raise HTTPException(status_code=409, detail="作品至少需要保留一个章节")
         connection.execute("DELETE FROM chapters WHERE id = ?", (chapter_id,))
+        if chapter["volume_id"]:
+            remaining = connection.execute(
+                "SELECT id FROM chapters WHERE volume_id = ? ORDER BY position, created_at",
+                (chapter["volume_id"],),
+            ).fetchall()
+        else:
+            remaining = connection.execute(
+                "SELECT id FROM chapters WHERE project_id = ? AND volume_id IS NULL ORDER BY position, created_at",
+                (chapter["project_id"],),
+            ).fetchall()
+        for position, item in enumerate(remaining):
+            connection.execute("UPDATE chapters SET position = ? WHERE id = ?", (position, item["id"]))
+        connection.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now(), chapter["project_id"]))
     return Response(status_code=204)
 
 
@@ -1618,11 +1634,6 @@ def bulk_delete_chapters(project_id: str, payload: ChapterBulkDelete):
         ).fetchall()
         if len(rows) != len(chapter_ids):
             raise HTTPException(status_code=400, detail="部分章节不存在或不属于当前作品")
-        total = connection.execute(
-            "SELECT COUNT(*) AS count FROM chapters WHERE project_id = ?", (project_id,)
-        ).fetchone()["count"]
-        if total - len(chapter_ids) < 1:
-            raise HTTPException(status_code=409, detail="作品至少需要保留一个章节")
         connection.execute(
             f"DELETE FROM chapters WHERE project_id = ? AND id IN ({placeholders})",
             (project_id, *chapter_ids),

@@ -48,9 +48,6 @@
       "NO_UPDATE_FIELDS": "There are no fields to update.",
       "SELF_EDGE": "A node cannot connect to itself.",
       "DUPLICATE_EDGE": "These two nodes are already connected.",
-      "KEEP_ONE_MAP": "A project must keep at least one story map.",
-      "KEEP_ONE_VOLUME": "A project must keep at least one volume.",
-      "KEEP_ONE_CHAPTER": "A project must keep at least one chapter.",
       "EDGE_NODE_NOT_IN_PROJECT": "A connector node does not belong to this project.",
       "CROSS_MAP_EDGE": "Nodes on different story maps cannot be connected.",
       "CHAPTER_NOT_IN_PROJECT": "The linked chapter does not belong to this project.",
@@ -324,13 +321,11 @@
     ,"重命名故事地图": "Rename Story Map"
     ,"保存名称": "Save name"
     ,"删除地图": "Delete map"
-    ,"作品至少需要保留一张地图": "A project must keep at least one story map"
     ,"章节": "Chapter"
     ,"删卷": "Delete"
     ,"新建章节": "New chapter"
     ,"删除章节": "Delete chapter"
     ,"删除故事卷": "Delete volume"
-    ,"作品至少需要保留一个章节": "A project must keep at least one chapter"
     ,".leeproj 项目文件": ".leeproj project file"
     ,".md · 单章、多章均可": ".md · single or multiple chapters"
     ,".txt · 按故事卷与章节整理": ".txt · organized by volume and chapter"
@@ -414,6 +409,7 @@
     ,"移动端导航": "Mobile navigation"
     ,"空白处拖动画布 · 图形可直接操作 ·": "Drag blank space to pan · Shapes remain interactive ·"
     ,"章节正文不会删除，将保留并移动到其他故事卷。": "Chapter text will not be deleted; chapters will be moved to another volume."
+    ,"章节正文不会删除；没有其他故事卷时，章节将保留为未分卷状态。": "Chapter text will not be deleted. If no other volume exists, chapters remain unassigned."
     ,"章节正文不会被删除，但此地图中的节点、连线和便签无法恢复。": "Chapter text is not deleted, but nodes, connectors, and notes on this map cannot be restored."
     ,"章节正文将永久删除，此操作无法撤销。": "Chapter text will be permanently deleted. This cannot be undone."
     ,"第一章": "Chapter One"
@@ -425,6 +421,16 @@
     ,"蓝色": "Blue"
     ,"要替换的地图": "Map to replace"
     ,"让故事在这里展开": "Let the story unfold here"
+    ,"当前没有故事地图": "There is no story map"
+    ,"新建故事地图后，即可添加和连接图形。": "Create a story map to add and connect shapes."
+    ,"新建故事地图": "New Story Map"
+    ,"请先新建故事地图": "Create a story map first"
+    ,"未分卷": "Unassigned"
+    ,"尚无故事卷，点击“新建卷”开始。": "No volumes yet. Click “New volume” to begin."
+    ,"尚无章节": "No chapters"
+    ,"新建章节后即可在这里预览正文。": "Create a chapter to preview its text here."
+    ,"新建章节后开始写作。": "Create a chapter to start writing."
+    ,"当前没有章节。请先新建故事卷和章节。": "There are no chapters. Create a volume and chapter first."
     ,"识别到的章节": "Detected chapters"
     ,"输入章节标题": "Enter chapter title"
     ,"选择 Markdown 文件或 ZIP": "Choose Markdown files or ZIP"
