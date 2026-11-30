@@ -21,6 +21,7 @@ BACKEND = ROOT / "backend"
 ENTRY = BACKEND / "desktop_entry.py"
 BUILD_ROOT = ROOT / "build" / "desktop-sidecar"
 BINARY_DIR = ROOT / "src-tauri" / "binaries"
+SIDECAR_NAME = "lee-backend-v019"
 
 
 def target_triple(explicit: Optional[str]) -> str:
@@ -86,7 +87,7 @@ def main() -> int:
         "--clean",
         "--onefile",
         "--name",
-        "lee-backend",
+        SIDECAR_NAME,
         "--paths",
         str(BACKEND),
         "--collect-submodules",
@@ -108,8 +109,8 @@ def main() -> int:
     subprocess.run(command, cwd=ROOT, check=True)
 
     extension = ".exe" if sys.platform == "win32" else ""
-    built = dist_dir / f"lee-backend{extension}"
-    destination = BINARY_DIR / f"lee-backend-{triple}{extension}"
+    built = dist_dir / f"{SIDECAR_NAME}{extension}"
+    destination = BINARY_DIR / f"{SIDECAR_NAME}-{triple}{extension}"
     shutil.copy2(built, destination)
     print(f"Tauri sidecar ready: {destination.relative_to(ROOT)}")
     return 0

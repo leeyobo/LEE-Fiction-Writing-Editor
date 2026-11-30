@@ -1,8 +1,8 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-const REQUIRED_API_VERSION = "0.18.0";
+const REQUIRED_API_VERSION = "0.19.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v83-desktop-cache-recovery";
+const DESKTOP_ASSET_BUILD = "v84-automatic-backup-location";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -395,8 +395,8 @@ function formatBackupDate(value) {
 
 function backupReasonLabel(reason) {
   const labels = currentLanguage() === "en-US"
-    ? { manual: "Manual", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection" }
-    : { manual: "手动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前" };
+    ? { manual: "Manual", autosave: "Autosave", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection" }
+    : { manual: "手动", autosave: "自动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前" };
   return labels[reason] || reason;
 }
 
@@ -404,12 +404,20 @@ function renderBackups() {
   const info = state.backupInfo || {};
   const backups = state.backups || [];
   const latest = backups[0];
+  const idleSeconds = Number(info.automatic_policy?.idle_seconds) || 45;
+  const automaticText = info.automatic
+    ? t("backups.autoEnabled", { seconds: idleSeconds }, `已开启 · 停止输入 ${idleSeconds} 秒后自动备份`)
+    : t("backups.manualOnly", {}, "仅手动备份");
   $("#backupStatus").innerHTML = `
-    <div class="backup-status-card"><small>${escapeHtml(tr("自动保护"))}</small><strong>${info.automatic ? escapeHtml(tr("已开启")) : escapeHtml(tr("仅手动备份"))}</strong></div>
+    <div class="backup-status-card"><small>${escapeHtml(tr("自动保护"))}</small><strong title="${escapeHtml(automaticText)}">${escapeHtml(automaticText)}</strong></div>
     <div class="backup-status-card"><small>${escapeHtml(tr("备份数量"))}</small><strong>${backups.length}</strong></div>
     <div class="backup-status-card" title="${escapeHtml(info.backup_directory || "")}"><small>${escapeHtml(tr("最近备份"))}</small><strong>${latest ? escapeHtml(formatBackupDate(latest.created_at)) : "—"}</strong></div>
     ${info.warning ? `<div class="backup-status-card backup-status-warning"><small>${escapeHtml(tr("自动备份警告"))}</small><strong title="${escapeHtml(info.warning)}">${escapeHtml(info.warning)}</strong></div>` : ""}`;
   $("#openBackupFolderButton").hidden = !isDesktopRuntime();
+  $("#changeBackupFolderButton").hidden = !isDesktopRuntime();
+  const location = info.backup_directory || t("backups.notAvailable", {}, "仅桌面版可设置");
+  $("#backupDirectoryPath").textContent = location;
+  $("#backupDirectoryPath").title = location;
   if (!backups.length) {
     $("#backupList").innerHTML = `<div class="backup-empty">${escapeHtml(tr("还没有本地备份，点击“立即备份”创建第一份恢复点。"))}</div>`;
     return;
@@ -508,8 +516,30 @@ async function openBackupFolder() {
   try {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke) throw new Error(tr("仅桌面版可以直接打开备份文件夹"));
-    await invoke("open_backup_directory");
+    await invoke("open_backup_directory", { directory: state.backupInfo?.backup_directory || null });
   } catch (error) { toast(error.message || String(error)); }
+}
+
+async function changeBackupFolder() {
+  const button = $("#changeBackupFolderButton");
+  try {
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke) throw new Error(t("backups.desktopOnly", {}, "只有桌面版可以修改备份位置"));
+    const directory = await invoke("choose_backup_directory");
+    if (!directory) return;
+    button.disabled = true;
+    await flushPendingProjectEdits();
+    const result = await api("/api/backups/settings", {
+      method: "PUT",
+      body: JSON.stringify({ directory, copy_existing: true }),
+    });
+    await loadBackups();
+    toast(t("backups.locationChanged", { count: result.copied_files || 0 }, `备份位置已修改，并迁移了 ${result.copied_files || 0} 个文件`));
+  } catch (error) {
+    toast(error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function downloadMarkdownFile(filename, content) {
@@ -4915,6 +4945,7 @@ function bindEvents() {
   $("#createBackupButton")?.addEventListener("click", createManualBackup);
   $("#refreshBackupsButton")?.addEventListener("click", () => loadBackups().catch(error => toast(error.message)));
   $("#openBackupFolderButton")?.addEventListener("click", openBackupFolder);
+  $("#changeBackupFolderButton")?.addEventListener("click", changeBackupFolder);
   $("#backupList")?.addEventListener("click", event => {
     const actionButton = event.target.closest("[data-backup-action]");
     const item = event.target.closest("[data-backup-id]");

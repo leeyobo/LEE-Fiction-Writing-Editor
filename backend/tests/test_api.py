@@ -1,11 +1,14 @@
 import io
 import json
+import os
 import sqlite3
 import tempfile
+import time
 import unittest
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -14,11 +17,17 @@ from app import main
 
 class ApiFlowTest(unittest.TestCase):
     def setUp(self):
+        main.stop_automatic_backup_worker()
         self.temporary_directory = tempfile.TemporaryDirectory()
         main.DATABASE_PATH = Path(self.temporary_directory.name) / "test.db"
         main.API_KEY = ""
         main.BACKUP_STARTUP_ERROR = None
+        main.BACKUP_RUNTIME_ERROR = None
         main.LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
+        main.AUTO_BACKUP_DIRTY = False
+        main.AUTO_BACKUP_DIRTY_SINCE = 0.0
+        main.AUTO_BACKUP_LAST_CHANGE_AT = 0.0
+        main.AUTO_BACKUP_LAST_CREATED_AT = 0.0
         main.init_db()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
@@ -168,6 +177,71 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(reasons.count("startup"), 2)
         self.assertEqual(reasons.count("daily"), 1)
         self.assertEqual(reasons.count("weekly"), 1)
+
+    def test_runtime_automatic_backup_after_successful_mutation(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            project = self.client.post(
+                "/api/projects", json={"title": "Autosaved novel", "description": ""}
+            )
+            self.assertEqual(project.status_code, 201)
+            self.assertTrue(main.AUTO_BACKUP_DIRTY)
+
+            snapshot = main.run_automatic_backup_cycle(force=True)
+            self.assertIsNotNone(snapshot)
+            self.assertEqual(snapshot["reason"], "autosave")
+            self.assertFalse(main.AUTO_BACKUP_DIRTY)
+            listed = self.client.get("/api/backups").json()
+            self.assertEqual(listed["backups"][0]["reason"], "autosave")
+            self.assertEqual(listed["automatic_policy"]["idle_seconds"], 45)
+
+    def test_automatic_backup_worker_runs_without_reopening_manager(self):
+        original_idle = main.AUTO_BACKUP_IDLE_SECONDS
+        original_maximum = main.AUTO_BACKUP_MAX_INTERVAL_SECONDS
+        original_poll = main.AUTO_BACKUP_POLL_SECONDS
+        try:
+            main.AUTO_BACKUP_IDLE_SECONDS = 0.05
+            main.AUTO_BACKUP_MAX_INTERVAL_SECONDS = 0.1
+            main.AUTO_BACKUP_POLL_SECONDS = 0.02
+            with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+                main.start_automatic_backup_worker()
+                main.mark_automatic_backup_dirty()
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    if any(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)):
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(
+                    any(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH))
+                )
+                self.assertFalse(main.AUTO_BACKUP_DIRTY)
+        finally:
+            main.stop_automatic_backup_worker()
+            main.AUTO_BACKUP_IDLE_SECONDS = original_idle
+            main.AUTO_BACKUP_MAX_INTERVAL_SECONDS = original_maximum
+            main.AUTO_BACKUP_POLL_SECONDS = original_poll
+
+    def test_desktop_backup_location_can_change_and_existing_files_are_migrated(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            self.client.post("/api/projects", json={"title": "Portable backups", "description": ""})
+            manual = self.client.post("/api/backups", json={"label": "Before moving"}).json()
+            previous = main.backup_directory(main.DATABASE_PATH)
+            destination = Path(self.temporary_directory.name) / "external-backups"
+
+            changed = self.client.put(
+                "/api/backups/settings",
+                json={"directory": str(destination), "copy_existing": True},
+            )
+            self.assertEqual(changed.status_code, 200, changed.text)
+            payload = changed.json()
+            self.assertEqual(Path(payload["backup_directory"]), destination.resolve())
+            self.assertGreaterEqual(payload["copied_files"], 2)
+            self.assertTrue((destination / f"{manual['id']}.db").is_file())
+            self.assertEqual(payload["snapshot"]["reason"], "autosave")
+            self.assertEqual(main.backup_directory(main.DATABASE_PATH), destination.resolve())
+            self.assertNotEqual(previous.resolve(), destination.resolve())
+
+            listed = self.client.get("/api/backups").json()
+            self.assertEqual(Path(listed["backup_directory"]), destination.resolve())
 
     def test_complete_project_package_export_and_import_as_new_project(self):
         project = self.client.post(

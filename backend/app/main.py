@@ -28,6 +28,7 @@ from .backups import (
     list_snapshots,
     prune_snapshots,
     restore_snapshot,
+    set_backup_directory,
     snapshot_file,
 )
 
@@ -41,6 +42,19 @@ DB_LOCK = threading.RLock()
 BACKUP_TRIGGER_LOCK = threading.Lock()
 LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
 BACKUP_STARTUP_ERROR: Optional[str] = None
+BACKUP_RUNTIME_ERROR: Optional[str] = None
+AUTO_BACKUP_IDLE_SECONDS = max(5.0, float(os.getenv("LEE_AUTO_BACKUP_IDLE_SECONDS", "45")))
+AUTO_BACKUP_MAX_INTERVAL_SECONDS = max(
+    AUTO_BACKUP_IDLE_SECONDS,
+    float(os.getenv("LEE_AUTO_BACKUP_MAX_INTERVAL_SECONDS", "300")),
+)
+AUTO_BACKUP_POLL_SECONDS = max(1.0, float(os.getenv("LEE_AUTO_BACKUP_POLL_SECONDS", "5")))
+AUTO_BACKUP_DIRTY = False
+AUTO_BACKUP_DIRTY_SINCE = 0.0
+AUTO_BACKUP_LAST_CHANGE_AT = 0.0
+AUTO_BACKUP_LAST_CREATED_AT = 0.0
+AUTO_BACKUP_STOP_EVENT = threading.Event()
+AUTO_BACKUP_THREAD: Optional[threading.Thread] = None
 
 
 @contextmanager
@@ -66,6 +80,78 @@ def new_id(prefix: str) -> str:
 
 def desktop_backups_enabled() -> bool:
     return os.getenv("LEE_DESKTOP_MODE", "").strip() == "1"
+
+
+def mark_automatic_backup_dirty() -> None:
+    """Record a successful data mutation for the desktop autosave worker."""
+    if not desktop_backups_enabled():
+        return
+    global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CHANGE_AT
+    current = time.monotonic()
+    with BACKUP_TRIGGER_LOCK:
+        if not AUTO_BACKUP_DIRTY:
+            AUTO_BACKUP_DIRTY_SINCE = current
+        AUTO_BACKUP_DIRTY = True
+        AUTO_BACKUP_LAST_CHANGE_AT = current
+
+
+def run_automatic_backup_cycle(*, force: bool = False) -> Optional[dict]:
+    """Create a coalesced snapshot after idle time, or at least every 5 minutes."""
+    global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CREATED_AT
+    global BACKUP_RUNTIME_ERROR
+    if not desktop_backups_enabled():
+        return None
+    current = time.monotonic()
+    with BACKUP_TRIGGER_LOCK:
+        if not AUTO_BACKUP_DIRTY:
+            return None
+        idle_for = current - AUTO_BACKUP_LAST_CHANGE_AT
+        dirty_for = current - AUTO_BACKUP_DIRTY_SINCE
+        if not force and idle_for < AUTO_BACKUP_IDLE_SECONDS and dirty_for < AUTO_BACKUP_MAX_INTERVAL_SECONDS:
+            return None
+        captured_change_at = AUTO_BACKUP_LAST_CHANGE_AT
+        try:
+            snapshot = create_snapshot(DATABASE_PATH, DB_LOCK, reason="autosave")
+            prune_snapshots(DATABASE_PATH)
+            AUTO_BACKUP_LAST_CREATED_AT = time.monotonic()
+            BACKUP_RUNTIME_ERROR = None
+            # A request may have completed while SQLite was being copied. Keep
+            # the dirty flag in that case so the newer state gets its own point.
+            if AUTO_BACKUP_LAST_CHANGE_AT <= captured_change_at:
+                AUTO_BACKUP_DIRTY = False
+                AUTO_BACKUP_DIRTY_SINCE = 0.0
+            else:
+                AUTO_BACKUP_DIRTY_SINCE = AUTO_BACKUP_LAST_CHANGE_AT
+            return snapshot
+        except Exception as exception:
+            BACKUP_RUNTIME_ERROR = str(exception)
+            return None
+
+
+def automatic_backup_worker() -> None:
+    while not AUTO_BACKUP_STOP_EVENT.wait(AUTO_BACKUP_POLL_SECONDS):
+        run_automatic_backup_cycle()
+
+
+def start_automatic_backup_worker() -> None:
+    global AUTO_BACKUP_THREAD
+    if not desktop_backups_enabled() or (AUTO_BACKUP_THREAD and AUTO_BACKUP_THREAD.is_alive()):
+        return
+    AUTO_BACKUP_STOP_EVENT.clear()
+    AUTO_BACKUP_THREAD = threading.Thread(
+        target=automatic_backup_worker,
+        name="leeroboer-auto-backup",
+        daemon=True,
+    )
+    AUTO_BACKUP_THREAD.start()
+
+
+def stop_automatic_backup_worker() -> None:
+    global AUTO_BACKUP_THREAD
+    AUTO_BACKUP_STOP_EVENT.set()
+    if AUTO_BACKUP_THREAD and AUTO_BACKUP_THREAD.is_alive():
+        AUTO_BACKUP_THREAD.join(timeout=max(2.0, AUTO_BACKUP_POLL_SECONDS + 1.0))
+    AUTO_BACKUP_THREAD = None
 
 
 def snapshot_before_destructive(label: str) -> None:
@@ -407,6 +493,11 @@ class BackupRestore(BaseModel):
     confirm: bool = False
 
 
+class BackupDirectoryUpdate(BaseModel):
+    directory: str = Field(min_length=1, max_length=4096)
+    copy_existing: bool = True
+
+
 NodeType = Literal["plot", "character", "place", "conflict", "note"]
 NodeShape = Literal[
     "rounded", "rectangle", "diamond", "circle", "pill", "note",
@@ -631,7 +722,7 @@ def coded_http_detail(detail, status_code: int) -> dict:
 app = FastAPI(
     title="leeroboer Writing Studio API",
     description="章节、故事地图节点和关系的自托管 API",
-    version="0.18.0",
+    version="0.19.0",
 )
 app.add_middleware(
     CORSMiddleware,
@@ -640,6 +731,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def track_desktop_mutations(request: Request, call_next):
+    response = await call_next(request)
+    if (
+        response.status_code < 400
+        and request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+        and request.url.path.startswith("/api/")
+        and not request.url.path.startswith("/api/backups")
+    ):
+        mark_automatic_backup_dirty()
+    return response
 
 
 @app.exception_handler(HTTPException)
@@ -681,21 +785,43 @@ def startup() -> None:
             # A full or read-only backup disk must not make the editor itself
             # unusable; the backup center surfaces this warning to the user.
             BACKUP_STARTUP_ERROR = str(exception)
+        finally:
+            # Keep the scheduler alive even when the configured disk is
+            # temporarily unavailable. It will retry after later edits, and a
+            # user can still switch to another backup location.
+            start_automatic_backup_worker()
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    stop_automatic_backup_worker()
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "lee-fiction-api", "version": "0.18.0"}
+    return {"ok": True, "service": "lee-fiction-api", "version": "0.19.0"}
 
 
 @app.get("/api/backups", dependencies=[Depends(authorize)])
 def get_backups():
     directory = backup_directory(DATABASE_PATH)
-    directory.mkdir(parents=True, exist_ok=True)
+    warning = BACKUP_RUNTIME_ERROR or BACKUP_STARTUP_ERROR
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        backups = list_snapshots(DATABASE_PATH)
+    except Exception as exception:
+        backups = []
+        warning = str(exception)
     response = {
-        "backups": list_snapshots(DATABASE_PATH),
+        "backups": backups,
         "automatic": desktop_backups_enabled(),
-        "warning": BACKUP_STARTUP_ERROR,
+        "warning": warning,
+        "pending_changes": AUTO_BACKUP_DIRTY,
+        "automatic_policy": {
+            "idle_seconds": int(AUTO_BACKUP_IDLE_SECONDS),
+            "maximum_seconds": int(AUTO_BACKUP_MAX_INTERVAL_SECONDS),
+            "autosave_retention": 20,
+        },
     }
     if desktop_backups_enabled():
         response.update({
@@ -703,6 +829,33 @@ def get_backups():
             "backup_directory": str(directory.resolve()),
         })
     return response
+
+
+@app.put("/api/backups/settings", dependencies=[Depends(authorize)])
+def update_backup_settings(payload: BackupDirectoryUpdate):
+    global BACKUP_RUNTIME_ERROR, BACKUP_STARTUP_ERROR
+    if not desktop_backups_enabled():
+        raise HTTPException(status_code=400, detail="只有桌面版可以修改本地备份位置")
+    try:
+        with DB_LOCK:
+            result = set_backup_directory(
+                DATABASE_PATH,
+                Path(payload.directory),
+                copy_existing=payload.copy_existing,
+            )
+            protection = create_snapshot(
+                DATABASE_PATH,
+                DB_LOCK,
+                reason="autosave",
+            )
+            prune_snapshots(DATABASE_PATH)
+            BACKUP_RUNTIME_ERROR = None
+            BACKUP_STARTUP_ERROR = None
+        return {**result, "snapshot": protection}
+    except ValueError as exception:
+        raise HTTPException(status_code=400, detail=str(exception)) from exception
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"修改备份位置失败：{exception}") from exception
 
 
 @app.post("/api/backups", status_code=201, dependencies=[Depends(authorize)])

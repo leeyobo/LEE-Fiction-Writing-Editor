@@ -21,15 +21,79 @@ from uuid import uuid4
 
 RETENTION_LIMITS = {
     "operational": 10,
+    "autosave": 20,
     "daily": 7,
     "weekly": 4,
 }
 OPERATIONAL_REASONS = {"startup", "before_destructive"}
+BACKUP_SETTINGS_FILE = "backup-settings.json"
+
+
+def backup_settings_path(database_path: Path) -> Path:
+    return Path(database_path).parent / BACKUP_SETTINGS_FILE
+
+
+def _saved_backup_directory(database_path: Path) -> Path | None:
+    settings_path = backup_settings_path(database_path)
+    if not settings_path.is_file():
+        return None
+    try:
+        payload = json.loads(settings_path.read_text(encoding="utf-8"))
+        configured = str(payload.get("backup_directory", "")).strip()
+        return Path(configured) if configured else None
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
 
 
 def backup_directory(database_path: Path) -> Path:
+    saved = _saved_backup_directory(database_path)
+    if saved:
+        return saved
     configured = os.getenv("LEE_BACKUP_DIR", "").strip()
     return Path(configured) if configured else database_path.parent / "backups"
+
+
+def set_backup_directory(database_path: Path, directory: Path, *, copy_existing: bool = True) -> dict:
+    database_path = Path(database_path)
+    requested = Path(directory).expanduser()
+    if not requested.is_absolute():
+        raise ValueError("备份位置必须是绝对路径")
+    destination = requested.resolve()
+    if destination == database_path.resolve() or destination == database_path.parent.resolve():
+        raise ValueError("备份位置不能是数据库文件或数据库所在目录")
+    destination.mkdir(parents=True, exist_ok=True)
+
+    probe = destination / f".leeroboer-write-test-{uuid4().hex}.tmp"
+    try:
+        probe.write_bytes(b"leeroboer backup location test")
+    finally:
+        probe.unlink(missing_ok=True)
+
+    source = backup_directory(database_path).resolve()
+    copied = 0
+    if copy_existing and source != destination and source.is_dir():
+        for source_file in source.iterdir():
+            if source_file.suffix.lower() not in {".db", ".json"} or not source_file.is_file():
+                continue
+            target_file = destination / source_file.name
+            if target_file.exists():
+                continue
+            shutil.copy2(source_file, target_file)
+            copied += 1
+
+    settings_path = backup_settings_path(database_path)
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = settings_path.with_suffix(".json.tmp")
+    temporary_path.write_text(
+        json.dumps({"backup_directory": str(destination)}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temporary_path, settings_path)
+    return {
+        "backup_directory": str(destination),
+        "previous_directory": str(source),
+        "copied_files": copied,
+    }
 
 
 def _utc_now() -> datetime:
@@ -99,14 +163,17 @@ def create_snapshot(
     database_path = Path(database_path)
     if not database_path.is_file():
         raise FileNotFoundError("本地数据库尚未创建")
-    directory = backup_directory(database_path)
-    directory.mkdir(parents=True, exist_ok=True)
     created = _utc_now()
     snapshot_id = f"{created.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid4().hex[:8]}"
-    snapshot_path, metadata_path = _paths(directory, snapshot_id)
-    temporary_path = snapshot_path.with_suffix(".db.tmp")
 
     with lock:
+        # Resolve the configured directory while holding the same lock used by
+        # directory changes. This prevents an automatic snapshot from being
+        # split across the old and new locations.
+        directory = backup_directory(database_path)
+        directory.mkdir(parents=True, exist_ok=True)
+        snapshot_path, metadata_path = _paths(directory, snapshot_id)
+        temporary_path = snapshot_path.with_suffix(".db.tmp")
         source = sqlite3.connect(str(database_path), timeout=30)
         target = sqlite3.connect(str(temporary_path), timeout=30)
         try:
@@ -198,6 +265,7 @@ def prune_snapshots(database_path: Path) -> list[str]:
     snapshots = list_snapshots(database_path)
     groups = {
         "operational": [item for item in snapshots if item["reason"] in OPERATIONAL_REASONS],
+        "autosave": [item for item in snapshots if item["reason"] == "autosave"],
         "daily": [item for item in snapshots if item["reason"] == "daily"],
         "weekly": [item for item in snapshots if item["reason"] == "weekly"],
     }

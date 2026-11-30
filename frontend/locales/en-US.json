@@ -16,8 +16,15 @@
       "settingsHint": "Manage local snapshots and safely restore your writing",
       "create": "Back Up Now",
       "openFolder": "Open Backup Folder",
+      "changeLocation": "Change Backup Location",
+      "location": "Current backup location",
+      "autoEnabled": "Enabled · backs up {{seconds}} seconds after typing stops",
+      "manualOnly": "Manual backups only",
+      "notAvailable": "Desktop app only",
+      "desktopOnly": "Only the desktop app can change the backup location.",
+      "locationChanged": "Backup location changed; {{count}} files migrated.",
       "refresh": "Refresh",
-      "policy": "The desktop app creates snapshots at startup and before destructive actions, and retains recent startup, daily, and weekly recovery points."
+      "policy": "The desktop app backs up 45 seconds after typing stops and at least every 5 minutes during continuous writing. It also keeps startup, daily, weekly, and pre-destructive recovery points."
     },
     "connection": {
       "connecting": "Connecting",

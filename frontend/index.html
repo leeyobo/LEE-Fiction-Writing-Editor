@@ -255,8 +255,9 @@
       <form method="dialog">
         <div class="modal-heading"><div><p class="eyebrow">LOCAL RECOVERY</p><h2 data-i18n="backups.title">备份与恢复</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
         <div id="backupStatus" class="backup-status" aria-live="polite"></div>
-        <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
-        <p class="backup-policy" data-i18n="backups.policy">桌面版会在启动和危险操作前自动创建快照，并保留最近的启动、每日与每周恢复点。</p>
+        <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="changeBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.changeLocation">修改备份位置</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+        <div class="backup-location"><span data-i18n="backups.location">当前备份位置</span><code id="backupDirectoryPath">—</code></div>
+        <p class="backup-policy" data-i18n="backups.policy">桌面版会在写作停止输入 45 秒后自动备份，持续写作时最长每 5 分钟保存一个恢复点；同时保留启动、每日、每周与危险操作前的保护快照。</p>
         <div id="backupList" class="backup-list"></div>
       </form>
     </dialog>

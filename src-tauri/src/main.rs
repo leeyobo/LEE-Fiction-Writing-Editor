@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{fs, process::Command, sync::Mutex};
+use std::{fs, path::PathBuf, process::Command, sync::Mutex};
 
 use tauri::{Manager, RunEvent};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::{
     process::{CommandChild, CommandEvent},
     ShellExt,
@@ -14,12 +15,25 @@ const DESKTOP_PORT: &str = "17832";
 struct BackendProcess(Mutex<Option<CommandChild>>);
 
 #[tauri::command]
-fn open_backup_directory(app: tauri::AppHandle) -> Result<(), String> {
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("backups");
+fn choose_backup_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    Ok(app
+        .dialog()
+        .file()
+        .set_title("选择备份文件夹")
+        .blocking_pick_folder()
+        .map(|path| path.to_string()))
+}
+
+#[tauri::command]
+fn open_backup_directory(app: tauri::AppHandle, directory: Option<String>) -> Result<(), String> {
+    let directory = match directory.filter(|value| !value.trim().is_empty()) {
+        Some(value) => PathBuf::from(value),
+        None => app
+            .path()
+            .app_data_dir()
+            .map_err(|error| error.to_string())?
+            .join("backups"),
+    };
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
 
     #[cfg(target_os = "windows")]
@@ -42,8 +56,9 @@ fn open_backup_directory(app: tauri::AppHandle) -> Result<(), String> {
 
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![open_backup_directory])
+        .invoke_handler(tauri::generate_handler![choose_backup_directory, open_backup_directory])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&data_dir)?;
@@ -53,7 +68,7 @@ fn main() {
 
             let command = app
                 .shell()
-                .sidecar("lee-backend")?
+                .sidecar("lee-backend-v019")?
                 .env("LEE_DATABASE_PATH", database_path.to_string_lossy().to_string())
                 .env("LEE_BACKUP_DIR", backup_directory.to_string_lossy().to_string())
                 .env("LEE_DESKTOP_MODE", "1")
