@@ -11,6 +11,14 @@
       "requestFailed": "请求失败（{{status}}）"
     },
     "language": { "label": "界面语言", "hint": "切换语言后页面会自动重新加载。" },
+    "backups": {
+      "title": "备份与恢复",
+      "settingsHint": "管理本地自动快照并安全恢复写作数据",
+      "create": "立即备份",
+      "openFolder": "打开备份文件夹",
+      "refresh": "刷新",
+      "policy": "桌面版会在启动和危险操作前自动创建快照，并保留最近的启动、每日与每周恢复点。"
+    },
     "connection": {
       "connecting": "正在连接",
       "connected": "已同步",

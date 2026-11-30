@@ -542,6 +542,13 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .modal form { padding: 26px; }
 .preference-modal { width: min(430px, calc(100% - 32px)); }
 .preference-modal .connection-help { margin-bottom: 0; }
+.preference-action { display: grid; grid-template-columns: 38px minmax(0,1fr) auto; align-items: center; gap: 11px; width: 100%; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #f8fbff; cursor: pointer; text-align: left; }
+.preference-action:hover { border-color: #9bbaf0; background: #eef5ff; }
+.preference-action-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #1d4ed8; background: #e4efff; font-size: 22px; }
+.preference-action > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
+.preference-action strong { font-size: 13px; }
+.preference-action small { color: var(--muted); font-size: 10px; line-height: 1.45; }
+.preference-action b { color: #7590b4; font-size: 22px; font-weight: 400; }
 .modal-copy { color: var(--muted); font-size: 13px; line-height: 1.7; }
 .modal-heading { margin-bottom: 18px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 5px; }
@@ -678,6 +685,36 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .chapter-link-option b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: white; background: var(--accent); font-size: 11px; }
 .connection-help { margin: 0 0 16px; padding: 9px 11px; border-radius: 8px; color: #5e7190; background: #f1f6fd; font-size: 11px; line-height: 1.55; }
 .connection-help code { color: #1d4ed8; font-family: Consolas, monospace; font-weight: 600; }
+.backup-modal { width: min(780px, calc(100% - 32px)); max-height: min(86dvh, 820px); overflow: auto; }
+.backup-status { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 13px; }
+.backup-status-card { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7faff; }
+.backup-status-card small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; }
+.backup-status-card strong { display: block; overflow: hidden; color: #30476a; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.backup-status-warning { grid-column: 1 / -1; border-color: #efc46e; background: #fff8e7; }
+.backup-status-warning strong { color: #8b5b14; }
+.backup-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup-toolbar button { min-height: 38px; padding: 8px 13px; border-radius: 9px; cursor: pointer; }
+.backup-toolbar #refreshBackupsButton { margin-left: auto; }
+.backup-policy { margin: 12px 0; padding: 9px 11px; border-radius: 8px; color: #5e7190; background: #f1f6fd; font-size: 11px; line-height: 1.55; }
+.backup-list { display: grid; gap: 8px; min-height: 80px; }
+.backup-empty { padding: 30px 16px; border: 1px dashed #c5d5ea; border-radius: 11px; color: var(--muted); text-align: center; font-size: 12px; }
+.backup-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px 16px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px; background: white; }
+.backup-item-main { display: grid; min-width: 0; gap: 5px; }
+.backup-item-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.backup-item-heading strong { overflow: hidden; color: #263b5b; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.backup-reason { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; color: #2457a6; background: #e8f1ff; font-size: 9px; font-weight: 700; }
+.backup-reason[data-reason="before_restore"] { color: #8b5b14; background: #fff3d9; }
+.backup-reason[data-reason="manual"] { color: #326548; background: #e8f7ee; }
+.backup-item-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 10px; }
+.backup-item-actions { display: flex; gap: 5px; }
+.backup-item-actions button { padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; color: #426189; background: #f8fbff; cursor: pointer; font-size: 10px; white-space: nowrap; }
+.backup-item-actions button:hover { border-color: #9bbaf0; color: #1d4ed8; background: #edf4ff; }
+.backup-item-actions .backup-delete { color: #b73d4e; }
+.backup-item-actions .backup-delete:hover { border-color: #efb6be; color: #a52f40; background: #fff0f2; }
+.backup-item[data-corrupt="true"] { border-color: #efb6be; background: #fff9fa; }
+.backup-item[data-corrupt="true"] .backup-restore { pointer-events: none; opacity: .45; }
+.backup-confirm-modal .confirm-warning { font-size: 20px; }
+.backup-confirm-modal .modal-copy { overflow-wrap: anywhere; }
 .project-list { display: grid; gap: 8px; max-height: 340px; overflow: auto; }
 .project-option { display: flex; align-items: center; justify-content: space-between; padding: 12px 13px; border: 1px solid var(--line); border-radius: 10px; background: white; cursor: pointer; text-align: left; }
 .project-option:hover { background: var(--soft); }
@@ -827,6 +864,12 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .write-view.guide-solid .manuscript { background-image: linear-gradient(to bottom,transparent calc(100% - 1px),rgba(148,163,184,.28) 0); }
 .night-mode .write-view.guide-dashed .manuscript { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='100' viewBox='0 0 12 100' preserveAspectRatio='none'%3E%3Cpath d='M0 99.5H7' stroke='%235b687b' stroke-width='1' vector-effect='non-scaling-stroke' shape-rendering='crispEdges'/%3E%3C/svg%3E"); }
 
+.night-mode .preference-action, .night-mode .backup-item, .night-mode .backup-item-actions button, .night-mode .backup-status-card { color: #dbeafe; border-color: #3b506f; background: #1e2a3e; }
+.night-mode .preference-action:hover, .night-mode .backup-item-actions button:hover { border-color: #5275a8; background: #263d5e; }
+.night-mode .backup-status-card strong, .night-mode .backup-item-heading strong { color: #dbeafe; }
+.night-mode .backup-policy { color: #afbed3; background: #1e2a3e; }
+.night-mode .backup-empty { border-color: #405777; }
+
 @media (max-width: 900px) {
   .topbar { grid-template-columns: 180px 1fr auto; }
   .project-heading { padding-left: 8px; }
@@ -839,6 +882,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 }
 
 @media (max-width: 680px) {
+  .backup-status { grid-template-columns: 1fr; }
+  .backup-item { grid-template-columns: 1fr; }
+  .backup-item-actions { flex-wrap: wrap; }
+  .backup-toolbar #refreshBackupsButton { margin-left: 0; }
   body { overflow: hidden; }
   .app-shell { grid-template-rows: 58px minmax(0,1fr) 60px; }
   .topbar { grid-template-columns: auto 1fr auto; height: 58px; padding: 0 12px; }

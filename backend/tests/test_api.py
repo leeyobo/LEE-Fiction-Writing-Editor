@@ -17,6 +17,8 @@ class ApiFlowTest(unittest.TestCase):
         self.temporary_directory = tempfile.TemporaryDirectory()
         main.DATABASE_PATH = Path(self.temporary_directory.name) / "test.db"
         main.API_KEY = ""
+        main.BACKUP_STARTUP_ERROR = None
+        main.LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
         main.init_db()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
@@ -59,6 +61,7 @@ class ApiFlowTest(unittest.TestCase):
             },
         )
         self.assertEqual(edge.status_code, 201)
+
         edge_update = self.client.patch(
             f"/api/edges/{edge.json()['id']}",
             json={
@@ -96,6 +99,75 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(after_clear["edges"], [])
         self.assertEqual(after_clear["notes"], [])
         self.assertEqual(after_clear["chapters"][0]["content"], "The story begins in the rain.")
+
+    def test_manual_backup_restore_creates_protection_snapshot(self):
+        project = self.client.post(
+            "/api/projects", json={"title": "Backup novel", "description": ""}
+        ).json()
+        chapter = project["chapters"][0]
+        self.client.patch(
+            f"/api/chapters/{chapter['id']}",
+            json={"title": "Saved chapter", "content": "This text belongs to the snapshot."},
+        )
+        created = self.client.post("/api/backups", json={"label": "Milestone"})
+        self.assertEqual(created.status_code, 201)
+        snapshot = created.json()
+        self.assertTrue(snapshot["integrity_ok"])
+        self.assertEqual(snapshot["project_count"], 1)
+        self.assertEqual(snapshot["chapter_count"], 1)
+        downloaded = self.client.get(f"/api/backups/{snapshot['id']}/download")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertTrue(downloaded.content.startswith(b"SQLite format 3"))
+
+        self.client.patch(
+            f"/api/chapters/{chapter['id']}",
+            json={"title": "Changed chapter", "content": "Unsaved future."},
+        )
+        restored = self.client.post(
+            f"/api/backups/{snapshot['id']}/restore", json={"confirm": True}
+        )
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(restored.json()["restored"]["id"], snapshot["id"])
+        self.assertEqual(restored.json()["protection_backup"]["reason"], "before_restore")
+
+        recovered_project = self.client.get(f"/api/projects/{project['id']}").json()
+        recovered_chapter = next(item for item in recovered_project["chapters"] if item["id"] == chapter["id"])
+        self.assertEqual(recovered_chapter["title"], "Saved chapter")
+        self.assertEqual(recovered_chapter["content"], "This text belongs to the snapshot.")
+        backup_items = self.client.get("/api/backups").json()["backups"]
+        reasons = [item["reason"] for item in backup_items]
+        self.assertIn("manual", reasons)
+        self.assertIn("before_restore", reasons)
+        protection = next(item for item in backup_items if item["reason"] == "before_restore")
+        self.assertEqual(self.client.delete(f"/api/backups/{protection['id']}").status_code, 204)
+
+    def test_corrupt_backup_is_rejected_without_replacing_database(self):
+        project = self.client.post(
+            "/api/projects", json={"title": "Safe novel", "description": ""}
+        ).json()
+        snapshot = self.client.post("/api/backups", json={"label": "Will corrupt"}).json()
+        path = main.backup_directory(main.DATABASE_PATH) / f"{snapshot['id']}.db"
+        path.write_bytes(b"not a sqlite database")
+
+        response = self.client.post(
+            f"/api/backups/{snapshot['id']}/restore", json={"confirm": True}
+        )
+        self.assertEqual(response.status_code, 400)
+        current = self.client.get(f"/api/projects/{project['id']}")
+        self.assertEqual(current.status_code, 200)
+        listed = self.client.get("/api/backups").json()["backups"]
+        self.assertFalse(next(item for item in listed if item["id"] == snapshot["id"])["integrity_ok"])
+
+    def test_automatic_snapshot_schedule_deduplicates_daily_and_weekly_points(self):
+        self.client.post("/api/projects", json={"title": "Scheduled novel", "description": ""})
+        first = main.ensure_automatic_snapshots(main.DATABASE_PATH, main.DB_LOCK)
+        second = main.ensure_automatic_snapshots(main.DATABASE_PATH, main.DB_LOCK)
+        self.assertEqual({item["reason"] for item in first}, {"startup", "daily", "weekly"})
+        self.assertEqual([item["reason"] for item in second], ["startup"])
+        reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
+        self.assertEqual(reasons.count("startup"), 2)
+        self.assertEqual(reasons.count("daily"), 1)
+        self.assertEqual(reasons.count("weekly"), 1)
 
     def test_complete_project_package_export_and_import_as_new_project(self):
         project = self.client.post(

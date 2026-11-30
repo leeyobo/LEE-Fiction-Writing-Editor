@@ -4,6 +4,8 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
+import time
 import zipfile
 import zlib
 from contextlib import contextmanager
@@ -15,8 +17,19 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+
+from .backups import (
+    backup_directory,
+    create_snapshot,
+    delete_snapshot,
+    ensure_automatic_snapshots,
+    list_snapshots,
+    prune_snapshots,
+    restore_snapshot,
+    snapshot_file,
+)
 
 
 DATABASE_PATH = Path(os.getenv("LEE_DATABASE_PATH", "./data/lee.db"))
@@ -24,18 +37,23 @@ API_KEY = os.getenv("LEE_API_KEY", "").strip()
 CORS_ORIGINS = [item.strip() for item in os.getenv("LEE_CORS_ORIGINS", "*").split(",") if item.strip()]
 
 DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+DB_LOCK = threading.RLock()
+BACKUP_TRIGGER_LOCK = threading.Lock()
+LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
+BACKUP_STARTUP_ERROR: Optional[str] = None
 
 
 @contextmanager
 def db():
-    connection = sqlite3.connect(str(DATABASE_PATH), timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield connection
-        connection.commit()
-    finally:
-        connection.close()
+    with DB_LOCK:
+        connection = sqlite3.connect(str(DATABASE_PATH), timeout=10)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
 
 
 def now() -> str:
@@ -44,6 +62,30 @@ def now() -> str:
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
+
+
+def desktop_backups_enabled() -> bool:
+    return os.getenv("LEE_DESKTOP_MODE", "").strip() == "1"
+
+
+def snapshot_before_destructive(label: str) -> None:
+    """Make destructive desktop operations recoverable without extra prompts."""
+    if not desktop_backups_enabled():
+        return
+    global LAST_DESTRUCTIVE_SNAPSHOT_AT
+    with BACKUP_TRIGGER_LOCK:
+        current = time.monotonic()
+        # Region deletion calls multiple DELETE endpoints in quick succession.
+        # One recovery point before that burst is sufficient and avoids copying a
+        # potentially large novel database once per selected node.
+        if current - LAST_DESTRUCTIVE_SNAPSHOT_AT < 5:
+            return
+        try:
+            create_snapshot(DATABASE_PATH, DB_LOCK, reason="before_destructive", label=label)
+            prune_snapshots(DATABASE_PATH)
+            LAST_DESTRUCTIVE_SNAPSHOT_AT = current
+        except Exception as exception:
+            raise HTTPException(status_code=500, detail=f"无法创建操作前保护快照：{exception}") from exception
 
 
 def serialize_node(row: sqlite3.Row) -> dict:
@@ -357,6 +399,14 @@ class ChapterBulkDelete(BaseModel):
     chapter_ids: List[str] = Field(min_length=1)
 
 
+class BackupCreate(BaseModel):
+    label: str = Field(default="手动备份", max_length=120)
+
+
+class BackupRestore(BaseModel):
+    confirm: bool = False
+
+
 NodeType = Literal["plot", "character", "place", "conflict", "note"]
 NodeShape = Literal[
     "rounded", "rectangle", "diamond", "circle", "pill", "note",
@@ -581,7 +631,7 @@ def coded_http_detail(detail, status_code: int) -> dict:
 app = FastAPI(
     title="leeroboer Writing Studio API",
     description="章节、故事地图节点和关系的自托管 API",
-    version="0.17.0",
+    version="0.18.0",
 )
 app.add_middleware(
     CORSMiddleware,
@@ -621,12 +671,92 @@ async def coded_validation_exception_handler(_request: Request, exception: Reque
 
 @app.on_event("startup")
 def startup() -> None:
+    global BACKUP_STARTUP_ERROR
     init_db()
+    if desktop_backups_enabled():
+        try:
+            ensure_automatic_snapshots(DATABASE_PATH, DB_LOCK)
+            BACKUP_STARTUP_ERROR = None
+        except Exception as exception:
+            # A full or read-only backup disk must not make the editor itself
+            # unusable; the backup center surfaces this warning to the user.
+            BACKUP_STARTUP_ERROR = str(exception)
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "lee-fiction-api", "version": "0.17.0"}
+    return {"ok": True, "service": "lee-fiction-api", "version": "0.18.0"}
+
+
+@app.get("/api/backups", dependencies=[Depends(authorize)])
+def get_backups():
+    directory = backup_directory(DATABASE_PATH)
+    directory.mkdir(parents=True, exist_ok=True)
+    response = {
+        "backups": list_snapshots(DATABASE_PATH),
+        "automatic": desktop_backups_enabled(),
+        "warning": BACKUP_STARTUP_ERROR,
+    }
+    if desktop_backups_enabled():
+        response.update({
+            "database_path": str(DATABASE_PATH.resolve()),
+            "backup_directory": str(directory.resolve()),
+        })
+    return response
+
+
+@app.post("/api/backups", status_code=201, dependencies=[Depends(authorize)])
+def make_backup(payload: BackupCreate):
+    try:
+        snapshot = create_snapshot(DATABASE_PATH, DB_LOCK, reason="manual", label=payload.label)
+        prune_snapshots(DATABASE_PATH)
+        return snapshot
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"创建备份失败：{exception}") from exception
+
+
+@app.get("/api/backups/{snapshot_id}/download", dependencies=[Depends(authorize)])
+def download_backup(snapshot_id: str):
+    try:
+        path = snapshot_file(DATABASE_PATH, snapshot_id)
+    except (FileNotFoundError, ValueError) as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+    return FileResponse(
+        path=str(path),
+        media_type="application/vnd.sqlite3",
+        filename=f"leeroboer-backup-{snapshot_id}.db",
+    )
+
+
+@app.post("/api/backups/{snapshot_id}/restore", dependencies=[Depends(authorize)])
+def recover_backup(snapshot_id: str, payload: BackupRestore):
+    if not payload.confirm:
+        raise HTTPException(status_code=400, detail="恢复操作需要明确确认")
+    try:
+        restored, protection = restore_snapshot(
+            DATABASE_PATH,
+            DB_LOCK,
+            snapshot_id,
+            initialize=init_db,
+        )
+        return {"restored": restored, "protection_backup": protection}
+    except FileNotFoundError as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+    except ValueError as exception:
+        raise HTTPException(status_code=400, detail=str(exception)) from exception
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"恢复备份失败：{exception}") from exception
+
+
+@app.delete("/api/backups/{snapshot_id}", status_code=204, dependencies=[Depends(authorize)])
+def remove_backup(snapshot_id: str):
+    try:
+        delete_snapshot(DATABASE_PATH, snapshot_id)
+    except FileNotFoundError as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+    except ValueError as exception:
+        raise HTTPException(status_code=400, detail=str(exception)) from exception
+    return Response(status_code=204)
 
 
 @app.get("/api/projects", dependencies=[Depends(authorize)])
@@ -1232,6 +1362,7 @@ def update_story_map(map_id: str, payload: StoryMapUpdate):
 
 @app.delete("/api/maps/{map_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_story_map(map_id: str):
+    snapshot_before_destructive("删除故事地图")
     with db() as connection:
         story_map = connection.execute("SELECT project_id FROM story_maps WHERE id = ?", (map_id,)).fetchone()
         if not story_map:
@@ -1249,6 +1380,7 @@ def delete_story_map(map_id: str):
 
 @app.delete("/api/maps/{map_id}/canvas", dependencies=[Depends(authorize)])
 def clear_story_map_canvas(map_id: str):
+    snapshot_before_destructive("清空故事地图画布")
     with db() as connection:
         story_map = connection.execute("SELECT project_id FROM story_maps WHERE id = ?", (map_id,)).fetchone()
         if not story_map:
@@ -1271,6 +1403,7 @@ def clear_story_map_canvas(map_id: str):
 
 @app.delete("/api/projects/{project_id}/canvas", dependencies=[Depends(authorize)])
 def clear_project_canvas(project_id: str):
+    snapshot_before_destructive("清空作品画布")
     with db() as connection:
         project = connection.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not project:
@@ -1313,6 +1446,7 @@ def create_volume(project_id: str, payload: VolumeCreate):
 
 @app.delete("/api/volumes/{volume_id}", dependencies=[Depends(authorize)])
 def delete_volume(volume_id: str):
+    snapshot_before_destructive("删除故事卷")
     timestamp = now()
     with db() as connection:
         volume = connection.execute(
@@ -1597,6 +1731,7 @@ def update_chapter(chapter_id: str, payload: ChapterUpdate):
 
 @app.delete("/api/chapters/{chapter_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_chapter(chapter_id: str):
+    snapshot_before_destructive("删除章节")
     with db() as connection:
         chapter = connection.execute(
             "SELECT project_id, volume_id FROM chapters WHERE id = ?", (chapter_id,)
@@ -1622,6 +1757,7 @@ def delete_chapter(chapter_id: str):
 
 @app.post("/api/projects/{project_id}/chapters/bulk-delete", dependencies=[Depends(authorize)])
 def bulk_delete_chapters(project_id: str, payload: ChapterBulkDelete):
+    snapshot_before_destructive("批量删除章节")
     chapter_ids = list(dict.fromkeys(payload.chapter_ids))
     placeholders = ", ".join("?" for _ in chapter_ids)
     with db() as connection:
@@ -1712,6 +1848,7 @@ def update_node(node_id: str, payload: NodeUpdate):
 
 @app.delete("/api/nodes/{node_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_node(node_id: str):
+    snapshot_before_destructive("删除流程图节点")
     with db() as connection:
         result = connection.execute("DELETE FROM nodes WHERE id = ?", (node_id,))
         if result.rowcount == 0:
@@ -1759,6 +1896,7 @@ def update_node_note(note_id: str, payload: NodeNoteUpdate):
 
 @app.delete("/api/notes/{note_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_node_note(note_id: str):
+    snapshot_before_destructive("删除节点便签")
     with db() as connection:
         result = connection.execute("DELETE FROM node_notes WHERE id = ?", (note_id,))
         if result.rowcount == 0:
@@ -1831,6 +1969,7 @@ def update_edge(edge_id: str, payload: EdgeUpdate):
 
 @app.delete("/api/edges/{edge_id}", status_code=204, dependencies=[Depends(authorize)])
 def delete_edge(edge_id: str):
+    snapshot_before_destructive("删除流程图连线")
     with db() as connection:
         result = connection.execute("DELETE FROM edges WHERE id = ?", (edge_id,))
         if result.rowcount == 0:

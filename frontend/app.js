@@ -1,8 +1,14 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-const REQUIRED_API_VERSION = "0.17.0";
+const REQUIRED_API_VERSION = "0.18.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const isDesktopRuntime = () => Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
+const DESKTOP_ASSET_BUILD = "v83-desktop-cache-recovery";
+const isDesktopRuntime = () => Boolean(
+  window.__TAURI_INTERNALS__
+  || window.__TAURI__
+  || location.hostname === "tauri.localhost"
+  || location.protocol === "tauri:",
+);
 const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
 const currentLanguage = () => window.MotuI18n?.language || "zh-CN";
 const tr = source => window.MotuI18n?.translateSource(source) || source;
@@ -70,6 +76,9 @@ const state = {
   applyingEditorHistory: false,
   split: { open: false, chapterId: null, width: 390 },
   find: { scope: "chapter", records: [], currentIndex: -1, query: "" },
+  backups: [],
+  backupInfo: null,
+  pendingBackupAction: null,
 };
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
@@ -367,6 +376,140 @@ function downloadBlob(filename, blob) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function formatFileSize(value) {
+  const bytes = Number(value) || 0;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function formatBackupDate(value) {
+  try {
+    return new Intl.DateTimeFormat(currentLanguage(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  } catch (_) {
+    return value || "—";
+  }
+}
+
+function backupReasonLabel(reason) {
+  const labels = currentLanguage() === "en-US"
+    ? { manual: "Manual", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection" }
+    : { manual: "手动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前" };
+  return labels[reason] || reason;
+}
+
+function renderBackups() {
+  const info = state.backupInfo || {};
+  const backups = state.backups || [];
+  const latest = backups[0];
+  $("#backupStatus").innerHTML = `
+    <div class="backup-status-card"><small>${escapeHtml(tr("自动保护"))}</small><strong>${info.automatic ? escapeHtml(tr("已开启")) : escapeHtml(tr("仅手动备份"))}</strong></div>
+    <div class="backup-status-card"><small>${escapeHtml(tr("备份数量"))}</small><strong>${backups.length}</strong></div>
+    <div class="backup-status-card" title="${escapeHtml(info.backup_directory || "")}"><small>${escapeHtml(tr("最近备份"))}</small><strong>${latest ? escapeHtml(formatBackupDate(latest.created_at)) : "—"}</strong></div>
+    ${info.warning ? `<div class="backup-status-card backup-status-warning"><small>${escapeHtml(tr("自动备份警告"))}</small><strong title="${escapeHtml(info.warning)}">${escapeHtml(info.warning)}</strong></div>` : ""}`;
+  $("#openBackupFolderButton").hidden = !isDesktopRuntime();
+  if (!backups.length) {
+    $("#backupList").innerHTML = `<div class="backup-empty">${escapeHtml(tr("还没有本地备份，点击“立即备份”创建第一份恢复点。"))}</div>`;
+    return;
+  }
+  $("#backupList").innerHTML = backups.map(item => {
+    const label = item.label || backupReasonLabel(item.reason);
+    const counts = currentLanguage() === "en-US"
+      ? `${item.project_count} projects · ${item.chapter_count} chapters · ${item.map_count} maps`
+      : `${item.project_count} 部作品 · ${item.chapter_count} 章 · ${item.map_count} 张地图`;
+    return `<article class="backup-item" data-backup-id="${escapeHtml(item.id)}" data-corrupt="${!item.integrity_ok}">
+      <div class="backup-item-main"><div class="backup-item-heading"><span class="backup-reason" data-reason="${escapeHtml(item.reason)}">${escapeHtml(backupReasonLabel(item.reason))}</span><strong title="${escapeHtml(label)}">${escapeHtml(label)}</strong></div>
+      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span><span>${escapeHtml(counts)}</span><span>${escapeHtml(formatFileSize(item.size_bytes))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
+      <div class="backup-item-actions"><button class="backup-restore" data-backup-action="restore" type="button">${escapeHtml(tr("恢复"))}</button><button data-backup-action="download" type="button">${escapeHtml(tr("下载"))}</button><button class="backup-delete" data-backup-action="delete" type="button">${escapeHtml(tr("删除"))}</button></div>
+    </article>`;
+  }).join("");
+}
+
+async function loadBackups() {
+  $("#backupStatus").innerHTML = `<div class="backup-status-card"><small>${escapeHtml(tr("状态"))}</small><strong>${escapeHtml(tr("正在读取备份…"))}</strong></div>`;
+  $("#backupList").innerHTML = "";
+  const result = await api("/api/backups");
+  state.backupInfo = result;
+  state.backups = result.backups || [];
+  renderBackups();
+}
+
+async function openBackupManager() {
+  $("#appSettingsDialog").close();
+  if (!$("#backupDialog").open) $("#backupDialog").showModal();
+  try { await loadBackups(); } catch (error) { toast(error.message); }
+}
+
+async function createManualBackup() {
+  const button = $("#createBackupButton");
+  button.disabled = true;
+  try {
+    await flushPendingProjectEdits();
+    await api("/api/backups", { method: "POST", body: JSON.stringify({ label: tr("手动备份") }) });
+    await loadBackups();
+    toast(tr("备份已创建"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+function openBackupConfirmation(action, snapshotId) {
+  const backup = state.backups.find(item => item.id === snapshotId);
+  if (!backup) return;
+  state.pendingBackupAction = { action, snapshotId };
+  const restoring = action === "restore";
+  $("#backupConfirmEyebrow").textContent = restoring ? "SAFE RESTORE" : "DELETE BACKUP";
+  $("#backupConfirmTitle").textContent = tr(restoring ? "确认恢复备份？" : "确认删除备份？");
+  $("#backupConfirmIcon").textContent = restoring ? "↺" : "!";
+  $("#backupConfirmSummary").textContent = `${backup.label || backupReasonLabel(backup.reason)} · ${formatBackupDate(backup.created_at)}`;
+  $("#backupConfirmDetails").textContent = tr(restoring
+    ? "恢复前会自动保存当前数据库的保护快照。恢复完成后，作品、章节和故事地图将回到所选时间点。"
+    : "只会删除这一份备份，不会影响当前作品数据。删除后无法找回该恢复点。");
+  const confirmButton = $("#confirmBackupActionButton");
+  confirmButton.textContent = tr(restoring ? "确认安全恢复" : "确认删除");
+  confirmButton.classList.toggle("danger-confirm-button", true);
+  $("#backupConfirmDialog").showModal();
+}
+
+async function confirmBackupAction() {
+  const pending = state.pendingBackupAction;
+  if (!pending) return;
+  const button = $("#confirmBackupActionButton");
+  button.disabled = true;
+  try {
+    if (pending.action === "restore") {
+      await flushPendingProjectEdits();
+      await api(`/api/backups/${pending.snapshotId}/restore`, { method: "POST", body: JSON.stringify({ confirm: true }) });
+      $("#backupConfirmDialog").close();
+      await connect();
+      await loadBackups();
+      toast(tr("已安全恢复，恢复前状态也已保存为保护快照"));
+    } else {
+      await api(`/api/backups/${pending.snapshotId}`, { method: "DELETE" });
+      $("#backupConfirmDialog").close();
+      await loadBackups();
+      toast(tr("备份已删除"));
+    }
+    state.pendingBackupAction = null;
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function downloadBackup(snapshotId) {
+  try {
+    const blob = await apiBlob(`/api/backups/${snapshotId}/download`);
+    downloadBlob(`leeroboer-backup-${snapshotId}.db`, blob);
+    toast(tr("备份下载已开始"));
+  } catch (error) { toast(error.message); }
+}
+
+async function openBackupFolder() {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke) throw new Error(tr("仅桌面版可以直接打开备份文件夹"));
+    await invoke("open_backup_directory");
+  } catch (error) { toast(error.message || String(error)); }
 }
 
 function downloadMarkdownFile(filename, content) {
@@ -1465,6 +1608,7 @@ function activeDocument() {
 }
 
 async function boot() {
+  if (!await prepareDesktopAssets()) return;
   await window.MotuI18n?.init();
   loadWritingTypography();
   loadWritingAppearance();
@@ -1474,9 +1618,43 @@ async function boot() {
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
   $("#languageSelect").value = currentLanguage();
-  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
+  if (!isDesktopRuntime() && "serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   await waitForDesktopBackend();
   await connect();
+}
+
+async function prepareDesktopAssets() {
+  if (!isDesktopRuntime()) return true;
+
+  const storedServerUrl = (localStorage.getItem("motu.serverUrl") || "").trim();
+  if (!storedServerUrl || /^http:\/\/(localhost|127\.0\.0\.1):8000\/?$/i.test(storedServerUrl)) {
+    state.config.serverUrl = DESKTOP_API_URL;
+    localStorage.setItem("motu.serverUrl", DESKTOP_API_URL);
+  }
+
+  const previousBuild = localStorage.getItem("motu.desktopAssetBuild");
+  const controlledByServiceWorker = Boolean(navigator.serviceWorker?.controller);
+  try {
+    const registrations = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(registrations.map(registration => registration.unregister()));
+    if (window.caches) {
+      const cacheKeys = await caches.keys();
+      await Promise.all(cacheKeys.map(key => caches.delete(key)));
+    }
+  } catch (error) {
+    console.warn("Failed to clear legacy desktop asset caches", error);
+  }
+
+  localStorage.setItem("motu.desktopAssetBuild", DESKTOP_ASSET_BUILD);
+  const reloadKey = `motu.desktopAssetReload.${DESKTOP_ASSET_BUILD}`;
+  if ((previousBuild !== DESKTOP_ASSET_BUILD || controlledByServiceWorker) && sessionStorage.getItem(reloadKey) !== "1") {
+    sessionStorage.setItem(reloadKey, "1");
+    location.reload();
+    return false;
+  }
+  return true;
 }
 
 async function waitForDesktopBackend(maxAttempts = 80) {
@@ -4733,6 +4911,22 @@ function bindEvents() {
   });
   $("#editorMapButton").addEventListener("click", () => switchView("map"));
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
+  $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
+  $("#createBackupButton")?.addEventListener("click", createManualBackup);
+  $("#refreshBackupsButton")?.addEventListener("click", () => loadBackups().catch(error => toast(error.message)));
+  $("#openBackupFolderButton")?.addEventListener("click", openBackupFolder);
+  $("#backupList")?.addEventListener("click", event => {
+    const actionButton = event.target.closest("[data-backup-action]");
+    const item = event.target.closest("[data-backup-id]");
+    if (!actionButton || !item) return;
+    const action = actionButton.dataset.backupAction;
+    if (action === "download") downloadBackup(item.dataset.backupId);
+    else openBackupConfirmation(action, item.dataset.backupId);
+  });
+  $("#confirmBackupActionButton")?.addEventListener("click", confirmBackupAction);
+  $("#backupConfirmDialog")?.addEventListener("close", () => {
+    if ($("#backupConfirmDialog").returnValue === "cancel") state.pendingBackupAction = null;
+  });
   $("#settingsButton").addEventListener("click", () => $("#settingsDialog").showModal());
   $("#languageSelect").addEventListener("change", event => window.MotuI18n?.setLanguage(event.currentTarget.value));
   $("#testConnection").addEventListener("click", testConnection);
