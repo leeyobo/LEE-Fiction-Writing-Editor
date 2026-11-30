@@ -1581,7 +1581,7 @@ function renderStoryMaps() {
   collapseButton.textContent = state.storyMapsCollapsed ? "▸" : "▾";
   collapseButton.setAttribute("aria-expanded", String(!state.storyMapsCollapsed));
   collapseButton.setAttribute("aria-label", `${state.storyMapsCollapsed ? "展开" : "折叠"}故事地图`);
-  $("#storyMapList").innerHTML = maps.map(storyMap => {
+  const storyMapRows = maps.map(storyMap => {
     const nodeCount = state.project.nodes.filter(node => node.map_id === storyMap.id).length;
     return `<li class="story-map-item ${mapViewActive && storyMap.id === state.activeMapId ? "active" : ""}" data-story-map-id="${storyMap.id}" title="${escapeHtml(storyMap.title)} · ${escapeHtml(formatCount("nodes", nodeCount, `${nodeCount} 个节点`))}">
       <span class="story-map-icon" aria-hidden="true">◇</span>
@@ -1589,6 +1589,7 @@ function renderStoryMaps() {
       <span class="story-map-actions"><button type="button" data-rename-map="${storyMap.id}" title="${escapeHtml(tr("重命名地图"))}">${escapeHtml(tr("改名"))}</button><button type="button" data-delete-map="${storyMap.id}" title="${escapeHtml(tr("删除地图"))}">${escapeHtml(tr("删除"))}</button></span>
     </li>`;
   }).join("");
+  $("#storyMapList").innerHTML = storyMapRows || `<li class="story-map-list-empty">${escapeHtml(tr("尚无故事地图，点击“+”新建。"))}</li>`;
   const current = activeStoryMap();
   $("#activeMapTitle").textContent = current?.title || tr("故事地图");
 }
