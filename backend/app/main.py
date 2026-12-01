@@ -9,7 +9,7 @@ import time
 import zipfile
 import zlib
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Literal, Optional
 from uuid import uuid4
@@ -25,9 +25,11 @@ from .backups import (
     create_snapshot,
     delete_snapshot,
     ensure_automatic_snapshots,
+    get_backup_settings,
     list_snapshots,
     prune_snapshots,
     restore_snapshot,
+    save_backup_settings,
     set_backup_directory,
     snapshot_file,
 )
@@ -43,16 +45,12 @@ BACKUP_TRIGGER_LOCK = threading.Lock()
 LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
 BACKUP_STARTUP_ERROR: Optional[str] = None
 BACKUP_RUNTIME_ERROR: Optional[str] = None
-AUTO_BACKUP_IDLE_SECONDS = max(5.0, float(os.getenv("LEE_AUTO_BACKUP_IDLE_SECONDS", "45")))
-AUTO_BACKUP_MAX_INTERVAL_SECONDS = max(
-    AUTO_BACKUP_IDLE_SECONDS,
-    float(os.getenv("LEE_AUTO_BACKUP_MAX_INTERVAL_SECONDS", "300")),
-)
 AUTO_BACKUP_POLL_SECONDS = max(1.0, float(os.getenv("LEE_AUTO_BACKUP_POLL_SECONDS", "5")))
 AUTO_BACKUP_DIRTY = False
 AUTO_BACKUP_DIRTY_SINCE = 0.0
 AUTO_BACKUP_LAST_CHANGE_AT = 0.0
 AUTO_BACKUP_LAST_CREATED_AT = 0.0
+AUTO_BACKUP_NEXT_RUN_AT = 0.0
 AUTO_BACKUP_STOP_EVENT = threading.Event()
 AUTO_BACKUP_THREAD: Optional[threading.Thread] = None
 
@@ -95,25 +93,42 @@ def mark_automatic_backup_dirty() -> None:
         AUTO_BACKUP_LAST_CHANGE_AT = current
 
 
+def automatic_backup_preferences() -> dict:
+    if not desktop_backups_enabled():
+        return {"automatic_enabled": False, "automatic_interval_minutes": 5}
+    return get_backup_settings(DATABASE_PATH)
+
+
+def reset_automatic_backup_timer(*, run_immediately: bool = False) -> None:
+    global AUTO_BACKUP_NEXT_RUN_AT
+    preferences = automatic_backup_preferences()
+    interval_seconds = preferences["automatic_interval_minutes"] * 60
+    with BACKUP_TRIGGER_LOCK:
+        AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() + (0 if run_immediately else interval_seconds)
+
+
 def run_automatic_backup_cycle(*, force: bool = False) -> Optional[dict]:
-    """Create a coalesced snapshot after idle time, or at least every 5 minutes."""
-    global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CREATED_AT
+    """Create a snapshot on the user-configured periodic schedule."""
+    global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CREATED_AT, AUTO_BACKUP_NEXT_RUN_AT
     global BACKUP_RUNTIME_ERROR
     if not desktop_backups_enabled():
         return None
+    preferences = automatic_backup_preferences()
+    if not preferences["automatic_enabled"]:
+        return None
+    interval_seconds = preferences["automatic_interval_minutes"] * 60
     current = time.monotonic()
     with BACKUP_TRIGGER_LOCK:
-        if not AUTO_BACKUP_DIRTY:
-            return None
-        idle_for = current - AUTO_BACKUP_LAST_CHANGE_AT
-        dirty_for = current - AUTO_BACKUP_DIRTY_SINCE
-        if not force and idle_for < AUTO_BACKUP_IDLE_SECONDS and dirty_for < AUTO_BACKUP_MAX_INTERVAL_SECONDS:
+        if AUTO_BACKUP_NEXT_RUN_AT <= 0:
+            AUTO_BACKUP_NEXT_RUN_AT = current + interval_seconds
+        if not force and current < AUTO_BACKUP_NEXT_RUN_AT:
             return None
         captured_change_at = AUTO_BACKUP_LAST_CHANGE_AT
         try:
             snapshot = create_snapshot(DATABASE_PATH, DB_LOCK, reason="autosave")
             prune_snapshots(DATABASE_PATH)
             AUTO_BACKUP_LAST_CREATED_AT = time.monotonic()
+            AUTO_BACKUP_NEXT_RUN_AT = AUTO_BACKUP_LAST_CREATED_AT + interval_seconds
             BACKUP_RUNTIME_ERROR = None
             # A request may have completed while SQLite was being copied. Keep
             # the dirty flag in that case so the newer state gets its own point.
@@ -125,6 +140,9 @@ def run_automatic_backup_cycle(*, force: bool = False) -> Optional[dict]:
             return snapshot
         except Exception as exception:
             BACKUP_RUNTIME_ERROR = str(exception)
+            # Retry soon instead of waiting a complete interval after a
+            # temporarily unavailable backup drive.
+            AUTO_BACKUP_NEXT_RUN_AT = current + min(60, interval_seconds)
             return None
 
 
@@ -137,6 +155,7 @@ def start_automatic_backup_worker() -> None:
     global AUTO_BACKUP_THREAD
     if not desktop_backups_enabled() or (AUTO_BACKUP_THREAD and AUTO_BACKUP_THREAD.is_alive()):
         return
+    reset_automatic_backup_timer()
     AUTO_BACKUP_STOP_EVENT.clear()
     AUTO_BACKUP_THREAD = threading.Thread(
         target=automatic_backup_worker,
@@ -498,6 +517,11 @@ class BackupDirectoryUpdate(BaseModel):
     copy_existing: bool = True
 
 
+class BackupAutomaticUpdate(BaseModel):
+    enabled: bool = True
+    interval_minutes: int = Field(default=5, ge=1, le=10080)
+
+
 NodeType = Literal["plot", "character", "place", "conflict", "note"]
 NodeShape = Literal[
     "rounded", "rectangle", "diamond", "circle", "pill", "note",
@@ -722,7 +746,7 @@ def coded_http_detail(detail, status_code: int) -> dict:
 app = FastAPI(
     title="leeroboer Writing Studio API",
     description="章节、故事地图节点和关系的自托管 API",
-    version="0.19.0",
+    version="0.20.0",
 )
 app.add_middleware(
     CORSMiddleware,
@@ -799,11 +823,12 @@ def shutdown() -> None:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "lee-fiction-api", "version": "0.19.0"}
+    return {"ok": True, "service": "lee-fiction-api", "version": "0.20.0"}
 
 
 @app.get("/api/backups", dependencies=[Depends(authorize)])
 def get_backups():
+    preferences = automatic_backup_preferences()
     directory = backup_directory(DATABASE_PATH)
     warning = BACKUP_RUNTIME_ERROR or BACKUP_STARTUP_ERROR
     try:
@@ -814,13 +839,17 @@ def get_backups():
         warning = str(exception)
     response = {
         "backups": backups,
-        "automatic": desktop_backups_enabled(),
+        "automatic": bool(preferences["automatic_enabled"]),
+        "desktop": desktop_backups_enabled(),
         "warning": warning,
         "pending_changes": AUTO_BACKUP_DIRTY,
         "automatic_policy": {
-            "idle_seconds": int(AUTO_BACKUP_IDLE_SECONDS),
-            "maximum_seconds": int(AUTO_BACKUP_MAX_INTERVAL_SECONDS),
+            "mode": "periodic",
+            "interval_minutes": int(preferences["automatic_interval_minutes"]),
             "autosave_retention": 20,
+            "seconds_until_next": max(0, int(AUTO_BACKUP_NEXT_RUN_AT - time.monotonic()))
+            if preferences["automatic_enabled"] and AUTO_BACKUP_NEXT_RUN_AT > 0
+            else None,
         },
     }
     if desktop_backups_enabled():
@@ -829,6 +858,29 @@ def get_backups():
             "backup_directory": str(directory.resolve()),
         })
     return response
+
+
+@app.put("/api/backups/automatic", dependencies=[Depends(authorize)])
+def update_automatic_backup(payload: BackupAutomaticUpdate):
+    if not desktop_backups_enabled():
+        raise HTTPException(status_code=400, detail="只有桌面版可以设置自动备份")
+    settings = save_backup_settings(
+        DATABASE_PATH,
+        automatic_enabled=payload.enabled,
+        automatic_interval_minutes=payload.interval_minutes,
+    )
+    reset_automatic_backup_timer()
+    return {
+        "automatic": settings["automatic_enabled"],
+        "automatic_policy": {
+            "mode": "periodic",
+            "interval_minutes": settings["automatic_interval_minutes"],
+            "autosave_retention": 20,
+            "seconds_until_next": settings["automatic_interval_minutes"] * 60
+            if settings["automatic_enabled"]
+            else None,
+        },
+    }
 
 
 @app.put("/api/backups/settings", dependencies=[Depends(authorize)])

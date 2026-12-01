@@ -33,16 +33,47 @@ def backup_settings_path(database_path: Path) -> Path:
     return Path(database_path).parent / BACKUP_SETTINGS_FILE
 
 
-def _saved_backup_directory(database_path: Path) -> Path | None:
+def get_backup_settings(database_path: Path) -> dict:
+    """Return persisted desktop backup preferences with safe defaults."""
     settings_path = backup_settings_path(database_path)
-    if not settings_path.is_file():
-        return None
+    payload: dict = {}
+    if settings_path.is_file():
+        try:
+            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                payload = loaded
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+    interval = payload.get("automatic_interval_minutes", 5)
     try:
-        payload = json.loads(settings_path.read_text(encoding="utf-8"))
-        configured = str(payload.get("backup_directory", "")).strip()
-        return Path(configured) if configured else None
-    except (OSError, json.JSONDecodeError, TypeError):
-        return None
+        interval = int(interval)
+    except (TypeError, ValueError):
+        interval = 5
+    return {
+        "backup_directory": str(payload.get("backup_directory", "")).strip(),
+        "automatic_enabled": bool(payload.get("automatic_enabled", True)),
+        "automatic_interval_minutes": min(10080, max(1, interval)),
+    }
+
+
+def save_backup_settings(database_path: Path, **changes) -> dict:
+    """Merge and atomically persist backup preferences."""
+    settings = get_backup_settings(database_path)
+    settings.update(changes)
+    settings_path = backup_settings_path(database_path)
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = settings_path.with_suffix(".json.tmp")
+    temporary_path.write_text(
+        json.dumps(settings, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temporary_path, settings_path)
+    return get_backup_settings(database_path)
+
+
+def _saved_backup_directory(database_path: Path) -> Path | None:
+    configured = get_backup_settings(database_path)["backup_directory"]
+    return Path(configured) if configured else None
 
 
 def backup_directory(database_path: Path) -> Path:
@@ -81,14 +112,7 @@ def set_backup_directory(database_path: Path, directory: Path, *, copy_existing:
             shutil.copy2(source_file, target_file)
             copied += 1
 
-    settings_path = backup_settings_path(database_path)
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = settings_path.with_suffix(".json.tmp")
-    temporary_path.write_text(
-        json.dumps({"backup_directory": str(destination)}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temporary_path, settings_path)
+    save_backup_settings(database_path, backup_directory=str(destination))
     return {
         "backup_directory": str(destination),
         "previous_directory": str(source),

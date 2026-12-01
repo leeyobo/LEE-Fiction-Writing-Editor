@@ -1,8 +1,8 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-const REQUIRED_API_VERSION = "0.19.0";
+const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v84-automatic-backup-location";
+const DESKTOP_ASSET_BUILD = "v85-periodic-backups";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -400,13 +400,80 @@ function backupReasonLabel(reason) {
   return labels[reason] || reason;
 }
 
+function formatBackupInterval(minutes) {
+  const value = Math.max(1, Number(minutes) || 5);
+  if (value % 1440 === 0) return t("backups.intervalDays", { count: value / 1440 }, `${value / 1440} 天`);
+  if (value % 60 === 0) return t("backups.intervalHours", { count: value / 60 }, `${value / 60} 小时`);
+  return t("backups.intervalMinutes", { count: value }, `${value} 分钟`);
+}
+
+function syncAutomaticBackupControls() {
+  const info = state.backupInfo || {};
+  const enabled = Boolean(info.automatic);
+  const minutes = Math.max(1, Number(info.automatic_policy?.interval_minutes) || 5);
+  const enabledInput = $("#automaticBackupEnabled");
+  if (!enabledInput) return;
+  enabledInput.checked = enabled;
+  let unit = 1;
+  if (minutes % 1440 === 0) unit = 1440;
+  else if (minutes % 60 === 0) unit = 60;
+  $("#automaticBackupUnit").value = String(unit);
+  $("#automaticBackupInterval").value = String(minutes / unit);
+  updateAutomaticBackupControls();
+}
+
+function updateAutomaticBackupControls() {
+  const enabled = $("#automaticBackupEnabled").checked;
+  $("#automaticBackupInterval").disabled = !enabled;
+  $("#automaticBackupUnit").disabled = !enabled;
+  $("#automaticBackupEnabledLabel").textContent = enabled
+    ? t("backups.enabled", {}, "已开启")
+    : t("backups.disabled", {}, "已关闭");
+  const seconds = Number(state.backupInfo?.automatic_policy?.seconds_until_next);
+  $("#automaticBackupNextRun").textContent = enabled && Number.isFinite(seconds)
+    ? t("backups.nextRun", { minutes: Math.max(1, Math.ceil(seconds / 60)) }, `约 ${Math.max(1, Math.ceil(seconds / 60))} 分钟后执行`)
+    : "";
+}
+
+function toggleAutomaticBackupPanel(force) {
+  const panel = $("#automaticBackupPanel");
+  const show = typeof force === "boolean" ? force : panel.hidden;
+  panel.hidden = !show;
+  if (show) syncAutomaticBackupControls();
+}
+
+async function saveAutomaticBackup() {
+  const button = $("#saveAutomaticBackupButton");
+  const enabled = $("#automaticBackupEnabled").checked;
+  const amount = Number($("#automaticBackupInterval").value);
+  const unit = Number($("#automaticBackupUnit").value);
+  const intervalMinutes = Math.round(amount * unit);
+  if (!Number.isFinite(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 10080) {
+    toast(t("backups.intervalInvalid", {}, "备份周期必须在 1 分钟到 7 天之间"));
+    return;
+  }
+  button.disabled = true;
+  try {
+    await api("/api/backups/automatic", {
+      method: "PUT",
+      body: JSON.stringify({ enabled, interval_minutes: intervalMinutes }),
+    });
+    await loadBackups();
+    toggleAutomaticBackupPanel(false);
+    toast(enabled
+      ? t("backups.scheduleSaved", { interval: formatBackupInterval(intervalMinutes) }, `自动备份已开启：每 ${formatBackupInterval(intervalMinutes)}执行一次`)
+      : t("backups.scheduleDisabled", {}, "周期自动备份已关闭"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
 function renderBackups() {
   const info = state.backupInfo || {};
   const backups = state.backups || [];
   const latest = backups[0];
-  const idleSeconds = Number(info.automatic_policy?.idle_seconds) || 45;
+  const intervalMinutes = Number(info.automatic_policy?.interval_minutes) || 5;
   const automaticText = info.automatic
-    ? t("backups.autoEnabled", { seconds: idleSeconds }, `已开启 · 停止输入 ${idleSeconds} 秒后自动备份`)
+    ? t("backups.autoEnabled", { interval: formatBackupInterval(intervalMinutes) }, `已开启 · 每 ${formatBackupInterval(intervalMinutes)}主动备份`)
     : t("backups.manualOnly", {}, "仅手动备份");
   $("#backupStatus").innerHTML = `
     <div class="backup-status-card"><small>${escapeHtml(tr("自动保护"))}</small><strong title="${escapeHtml(automaticText)}">${escapeHtml(automaticText)}</strong></div>
@@ -415,6 +482,7 @@ function renderBackups() {
     ${info.warning ? `<div class="backup-status-card backup-status-warning"><small>${escapeHtml(tr("自动备份警告"))}</small><strong title="${escapeHtml(info.warning)}">${escapeHtml(info.warning)}</strong></div>` : ""}`;
   $("#openBackupFolderButton").hidden = !isDesktopRuntime();
   $("#changeBackupFolderButton").hidden = !isDesktopRuntime();
+  $("#automaticBackupButton").hidden = !isDesktopRuntime();
   const location = info.backup_directory || t("backups.notAvailable", {}, "仅桌面版可设置");
   $("#backupDirectoryPath").textContent = location;
   $("#backupDirectoryPath").title = location;
@@ -442,6 +510,7 @@ async function loadBackups() {
   state.backupInfo = result;
   state.backups = result.backups || [];
   renderBackups();
+  if ($("#automaticBackupPanel")?.hidden) syncAutomaticBackupControls();
 }
 
 async function openBackupManager() {
@@ -4943,6 +5012,10 @@ function bindEvents() {
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
   $("#createBackupButton")?.addEventListener("click", createManualBackup);
+  $("#automaticBackupButton")?.addEventListener("click", () => toggleAutomaticBackupPanel());
+  $("#automaticBackupEnabled")?.addEventListener("change", updateAutomaticBackupControls);
+  $("#saveAutomaticBackupButton")?.addEventListener("click", saveAutomaticBackup);
+  $("#cancelAutomaticBackupButton")?.addEventListener("click", () => toggleAutomaticBackupPanel(false));
   $("#refreshBackupsButton")?.addEventListener("click", () => loadBackups().catch(error => toast(error.message)));
   $("#openBackupFolderButton")?.addEventListener("click", openBackupFolder);
   $("#changeBackupFolderButton")?.addEventListener("click", changeBackupFolder);

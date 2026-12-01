@@ -68,7 +68,7 @@ fn main() {
 
             let command = app
                 .shell()
-                .sidecar("lee-backend-v019")?
+                .sidecar("lee-backend-v020")?
                 .env("LEE_DATABASE_PATH", database_path.to_string_lossy().to_string())
                 .env("LEE_BACKUP_DIR", backup_directory.to_string_lossy().to_string())
                 .env("LEE_DESKTOP_MODE", "1")

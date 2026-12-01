@@ -1,0 +1,17 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Build Windows installer",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"desktop:build"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}

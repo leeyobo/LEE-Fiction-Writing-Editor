@@ -695,6 +695,26 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup-toolbar button { min-height: 38px; padding: 8px 13px; border-radius: 9px; cursor: pointer; }
 .backup-toolbar #refreshBackupsButton { margin-left: auto; }
+.automatic-backup-panel { margin-top: 10px; padding: 13px; border: 1px solid #bdd1f2; border-radius: 11px; background: #f7faff; }
+.automatic-backup-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.automatic-backup-heading > div { display: grid; gap: 3px; }
+.automatic-backup-heading strong { color: #263b5b; font-size: 13px; }
+.automatic-backup-heading small { color: var(--muted); font-size: 10px; }
+.automatic-backup-switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.automatic-backup-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.automatic-backup-switch span { position: relative; width: 38px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background .18s ease; }
+.automatic-backup-switch span::after { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgba(15,23,42,.25); content: ""; transition: transform .18s ease; }
+.automatic-backup-switch input:checked + span { background: var(--primary); }
+.automatic-backup-switch input:checked + span::after { transform: translateX(16px); }
+.automatic-backup-switch b { min-width: 38px; color: #426189; font-size: 10px; }
+.automatic-backup-period { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #426189; font-size: 11px; }
+.automatic-backup-period input, .automatic-backup-period select { min-height: 34px; border: 1px solid var(--line); border-radius: 8px; color: #263b5b; background: white; }
+.automatic-backup-period input { width: 92px; padding: 6px 9px; }
+.automatic-backup-period select { padding: 6px 28px 6px 9px; }
+.automatic-backup-period :disabled { cursor: not-allowed; opacity: .5; }
+.automatic-backup-next { margin-left: auto; color: var(--muted); }
+.automatic-backup-actions { display: flex; gap: 8px; margin-top: 12px; }
+.automatic-backup-actions button { min-height: 34px; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
 .backup-location { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 10px; margin: 10px 0 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: #f8fbff; font-size: 10px; }
 .backup-location code { min-width: 0; overflow: hidden; color: #30476a; font-family: Consolas,"Microsoft YaHei",monospace; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .backup-policy { margin: 12px 0; padding: 9px 11px; border-radius: 8px; color: #5e7190; background: #f1f6fd; font-size: 11px; line-height: 1.55; }
@@ -835,6 +855,9 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .inspector input, .night-mode .inspector select, .night-mode .inspector textarea, .night-mode .modal input, .night-mode .modal select, .night-mode .modal textarea { color: #e5e9f0; border-color: #3a485c; background: #111b2a; }
 .night-mode .backup-location { border-color: #3a485c; background: #1b2637; }
 .night-mode .backup-location code { color: #cbd5e1; }
+.night-mode .automatic-backup-panel { border-color: #3b506f; background: #1e2a3e; }
+.night-mode .automatic-backup-heading strong, .night-mode .automatic-backup-period { color: #dbeafe; }
+.night-mode .automatic-backup-period input, .night-mode .automatic-backup-period select { color: #dbeafe; border-color: #3b506f; background: #172235; }
 .night-mode .inspector-tip { color: #b2c0d3; background: #202f45; }
 .night-mode .canvas-context-menu button { color: #dce4ef; }
 .night-mode .canvas-context-menu button:hover { background: #27364d; }
@@ -890,6 +913,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .backup-item { grid-template-columns: 1fr; }
   .backup-item-actions { flex-wrap: wrap; }
   .backup-toolbar #refreshBackupsButton { margin-left: 0; }
+  .automatic-backup-heading, .automatic-backup-period { align-items: flex-start; flex-wrap: wrap; }
+  .automatic-backup-next { width: 100%; margin-left: 0; }
   body { overflow: hidden; }
   .app-shell { grid-template-rows: 58px minmax(0,1fr) 60px; }
   .topbar { grid-template-columns: auto 1fr auto; height: 58px; padding: 0 12px; }

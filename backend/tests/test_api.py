@@ -28,6 +28,7 @@ class ApiFlowTest(unittest.TestCase):
         main.AUTO_BACKUP_DIRTY_SINCE = 0.0
         main.AUTO_BACKUP_LAST_CHANGE_AT = 0.0
         main.AUTO_BACKUP_LAST_CREATED_AT = 0.0
+        main.AUTO_BACKUP_NEXT_RUN_AT = 0.0
         main.init_db()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
@@ -192,19 +193,16 @@ class ApiFlowTest(unittest.TestCase):
             self.assertFalse(main.AUTO_BACKUP_DIRTY)
             listed = self.client.get("/api/backups").json()
             self.assertEqual(listed["backups"][0]["reason"], "autosave")
-            self.assertEqual(listed["automatic_policy"]["idle_seconds"], 45)
+            self.assertEqual(listed["automatic_policy"]["mode"], "periodic")
+            self.assertEqual(listed["automatic_policy"]["interval_minutes"], 5)
 
     def test_automatic_backup_worker_runs_without_reopening_manager(self):
-        original_idle = main.AUTO_BACKUP_IDLE_SECONDS
-        original_maximum = main.AUTO_BACKUP_MAX_INTERVAL_SECONDS
         original_poll = main.AUTO_BACKUP_POLL_SECONDS
         try:
-            main.AUTO_BACKUP_IDLE_SECONDS = 0.05
-            main.AUTO_BACKUP_MAX_INTERVAL_SECONDS = 0.1
             main.AUTO_BACKUP_POLL_SECONDS = 0.02
             with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
                 main.start_automatic_backup_worker()
-                main.mark_automatic_backup_dirty()
+                main.AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() - 1
                 deadline = time.monotonic() + 2
                 while time.monotonic() < deadline:
                     if any(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)):
@@ -216,9 +214,39 @@ class ApiFlowTest(unittest.TestCase):
                 self.assertFalse(main.AUTO_BACKUP_DIRTY)
         finally:
             main.stop_automatic_backup_worker()
-            main.AUTO_BACKUP_IDLE_SECONDS = original_idle
-            main.AUTO_BACKUP_MAX_INTERVAL_SECONDS = original_maximum
             main.AUTO_BACKUP_POLL_SECONDS = original_poll
+
+    def test_periodic_backup_schedule_is_user_configurable_and_persisted(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            enabled = self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": True, "interval_minutes": 17},
+            )
+            self.assertEqual(enabled.status_code, 200, enabled.text)
+            self.assertTrue(enabled.json()["automatic"])
+            self.assertEqual(enabled.json()["automatic_policy"]["interval_minutes"], 17)
+
+            listed = self.client.get("/api/backups").json()
+            self.assertTrue(listed["automatic"])
+            self.assertEqual(listed["automatic_policy"]["mode"], "periodic")
+            self.assertEqual(listed["automatic_policy"]["interval_minutes"], 17)
+            self.assertGreater(listed["automatic_policy"]["seconds_until_next"], 0)
+
+            # A due periodic run creates a recovery point without relying on
+            # an editor mutation or an idle-input signal.
+            main.AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() - 1
+            snapshot = main.run_automatic_backup_cycle()
+            self.assertIsNotNone(snapshot)
+            self.assertEqual(snapshot["reason"], "autosave")
+
+            disabled = self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "interval_minutes": 17},
+            )
+            self.assertEqual(disabled.status_code, 200)
+            self.assertFalse(disabled.json()["automatic"])
+            main.AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() - 1
+            self.assertIsNone(main.run_automatic_backup_cycle())
 
     def test_desktop_backup_location_can_change_and_existing_files_are_migrated(self):
         with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):

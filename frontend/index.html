@@ -255,9 +255,14 @@
       <form method="dialog">
         <div class="modal-heading"><div><p class="eyebrow">LOCAL RECOVERY</p><h2 data-i18n="backups.title">备份与恢复</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
         <div id="backupStatus" class="backup-status" aria-live="polite"></div>
-        <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="changeBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.changeLocation">修改备份位置</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+        <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="automaticBackupButton" class="secondary-button" type="button" data-i18n="backups.automaticButton">自动备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="changeBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.changeLocation">修改备份位置</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+        <section id="automaticBackupPanel" class="automatic-backup-panel" hidden>
+          <div class="automatic-backup-heading"><div><strong data-i18n="backups.automaticTitle">周期自动备份</strong><small data-i18n="backups.automaticHint">开启后，桌面程序会按设定周期主动创建恢复点。</small></div><label class="automatic-backup-switch"><input id="automaticBackupEnabled" type="checkbox"><span aria-hidden="true"></span><b id="automaticBackupEnabledLabel">已开启</b></label></div>
+          <div class="automatic-backup-period"><label for="automaticBackupInterval" data-i18n="backups.every">每隔</label><input id="automaticBackupInterval" type="number" min="1" max="10080" step="1" value="5"><select id="automaticBackupUnit"><option value="1" data-i18n="backups.minutes">分钟</option><option value="60" data-i18n="backups.hours">小时</option><option value="1440" data-i18n="backups.days">天</option></select><span id="automaticBackupNextRun" class="automatic-backup-next"></span></div>
+          <div class="automatic-backup-actions"><button id="saveAutomaticBackupButton" class="primary-button" type="button" data-i18n="common.save">保存</button><button id="cancelAutomaticBackupButton" class="secondary-button" type="button" data-i18n="common.cancel">取消</button></div>
+        </section>
         <div class="backup-location"><span data-i18n="backups.location">当前备份位置</span><code id="backupDirectoryPath">—</code></div>
-        <p class="backup-policy" data-i18n="backups.policy">桌面版会在写作停止输入 45 秒后自动备份，持续写作时最长每 5 分钟保存一个恢复点；同时保留启动、每日、每周与危险操作前的保护快照。</p>
+        <p class="backup-policy" data-i18n="backups.policy">周期自动备份由你主动开启并设定时间；同时保留启动、每日、每周与危险操作前的保护快照。</p>
         <div id="backupList" class="backup-list"></div>
       </form>
     </dialog>
