@@ -56,6 +56,7 @@ def get_backup_settings(database_path: Path) -> dict:
         "automatic_enabled": automatic_enabled,
         "on_change_enabled": bool(payload.get("on_change_enabled", automatic_enabled)),
         "exit_enabled": bool(payload.get("exit_enabled", True)),
+        "startup_enabled": bool(payload.get("startup_enabled", True)),
         "before_import_enabled": bool(payload.get("before_import_enabled", True)),
         "automatic_interval_minutes": min(10080, max(1, interval)),
     }
@@ -307,11 +308,13 @@ def prune_snapshots(database_path: Path) -> list[str]:
     return deleted
 
 
-def ensure_automatic_snapshots(database_path: Path, lock: RLock) -> list[dict]:
+def ensure_automatic_snapshots(database_path: Path, lock: RLock, *, startup: bool = True) -> list[dict]:
     """Create startup, daily and weekly recovery points for desktop sessions."""
     existing = list_snapshots(database_path)
     current = _utc_now()
-    created = [create_snapshot(database_path, lock, reason="startup", label="应用启动")]
+    created = []
+    if startup:
+        created.append(create_snapshot(database_path, lock, reason="startup", label="应用启动"))
     today = current.date().isoformat()
     if not any(item["reason"] == "daily" and item["created_at"][:10] == today for item in existing):
         created.append(create_snapshot(database_path, lock, reason="daily", label="每日自动备份"))

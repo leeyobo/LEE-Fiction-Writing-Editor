@@ -632,6 +632,7 @@ class BackupAutomaticUpdate(BaseModel):
     enabled: bool = True
     on_change_enabled: Optional[bool] = None
     exit_enabled: Optional[bool] = None
+    startup_enabled: Optional[bool] = None
     before_import_enabled: Optional[bool] = None
     interval_minutes: int = Field(default=5, ge=1, le=10080)
 
@@ -924,7 +925,11 @@ def startup() -> None:
         return
     if desktop_backups_enabled():
         try:
-            ensure_automatic_snapshots(DATABASE_PATH, DB_LOCK)
+            ensure_automatic_snapshots(
+                DATABASE_PATH,
+                DB_LOCK,
+                startup=get_backup_settings(DATABASE_PATH)["startup_enabled"],
+            )
             BACKUP_STARTUP_ERROR = None
         except Exception as exception:
             # A full or read-only backup disk must not make the editor itself
@@ -968,6 +973,7 @@ def get_backups():
         "automatic": bool(preferences["automatic_enabled"]),
         "on_change_backup": bool(preferences["on_change_enabled"]),
         "exit_backup": bool(preferences.get("exit_enabled", True)),
+        "startup_backup": bool(preferences.get("startup_enabled", True)),
         "before_import_backup": bool(preferences.get("before_import_enabled", True)),
         "desktop": desktop_backups_enabled(),
         "database": {"ok": DATABASE_STATE["ok"], "error": DATABASE_STATE["error"]},
@@ -1001,6 +1007,8 @@ def update_automatic_backup(payload: BackupAutomaticUpdate):
         changes["on_change_enabled"] = payload.on_change_enabled
     if payload.exit_enabled is not None:
         changes["exit_enabled"] = payload.exit_enabled
+    if payload.startup_enabled is not None:
+        changes["startup_enabled"] = payload.startup_enabled
     if payload.before_import_enabled is not None:
         changes["before_import_enabled"] = payload.before_import_enabled
     settings = save_backup_settings(DATABASE_PATH, **changes)
@@ -1009,6 +1017,7 @@ def update_automatic_backup(payload: BackupAutomaticUpdate):
         "automatic": settings["automatic_enabled"],
         "on_change_backup": settings["on_change_enabled"],
         "exit_backup": settings["exit_enabled"],
+        "startup_backup": settings["startup_enabled"],
         "before_import_backup": settings["before_import_enabled"],
         "automatic_policy": {
             "mode": "independent",

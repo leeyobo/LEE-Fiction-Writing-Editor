@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v93-backup-frozen-header";
+const DESKTOP_ASSET_BUILD = "v94-startup-toggle";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -417,6 +417,7 @@ function syncAutomaticBackupControls() {
   enabledInput.checked = scheduledEnabled;
   $("#changeBackupEnabled").checked = changeEnabled;
   $("#exitBackupEnabled").checked = info.exit_backup !== false;
+  $("#startupBackupEnabled").checked = info.startup_backup !== false;
   $("#importBackupEnabled").checked = info.before_import_backup !== false;
   let unit = 1;
   if (minutes % 1440 === 0) unit = 1440;
@@ -436,6 +437,10 @@ function updateAutomaticBackupControls() {
   const exitToggle = $("#exitBackupToggle");
   const importToggle = $("#importBackupToggle");
   exitToggle.dataset.enabled = String($("#exitBackupEnabled").checked);
+  const startupToggle = $("#startupBackupToggle");
+  startupToggle.dataset.enabled = String($("#startupBackupEnabled").checked);
+  startupToggle.dataset.tip = t("backups.startupTitleHover", {}, "启动快照：每次打开应用时创建恢复点。每日/每周快照不受影响");
+  startupToggle.setAttribute("aria-label", startupToggle.dataset.tip);
   importToggle.dataset.enabled = String($("#importBackupEnabled").checked);
   exitToggle.dataset.tip = t("backups.exitTitleHover", {}, "退出快照：关闭应用时，若有未备份的改动则创建恢复点");
   importToggle.dataset.tip = t("backups.importTitleHover", {}, "导入前快照：导入 TXT、Markdown、地图或作品包前先创建恢复点");
@@ -493,6 +498,7 @@ async function saveAutomaticBackup({ showToast = true, saveInterval = true } = {
         enabled,
         on_change_enabled: onChangeEnabled,
         exit_enabled: $("#exitBackupEnabled").checked,
+        startup_enabled: $("#startupBackupEnabled").checked,
         before_import_enabled: $("#importBackupEnabled").checked,
         interval_minutes: intervalMinutes,
       }),
@@ -5194,7 +5200,7 @@ function bindEvents() {
     updateAutomaticBackupControls();
     saveAutomaticBackup({ showToast: false, saveInterval: false });
   });
-  for (const id of ["#exitBackupEnabled", "#importBackupEnabled"]) {
+  for (const id of ["#exitBackupEnabled", "#startupBackupEnabled", "#importBackupEnabled"]) {
     $(id)?.addEventListener("change", () => {
       updateAutomaticBackupControls();
       saveAutomaticBackup({ showToast: false, saveInterval: false });

@@ -21,6 +21,8 @@
       "scheduledShort": "Schedule",
       "changeShort": "On edit",
       "exitShort": "On exit",
+      "startupShort": "On launch",
+      "startupTitleHover": "Startup snapshot: create a recovery point each time the app opens. Daily and weekly snapshots are unaffected.",
       "importShort": "Pre-import",
       "exitTitleHover": "Exit snapshot: when the app closes, create a recovery point if there are unbacked-up changes.",
       "importTitleHover": "Pre-import snapshot: create a recovery point before importing TXT, Markdown, maps, or project packages.",

@@ -403,6 +403,20 @@ class ApiFlowTest(unittest.TestCase):
             self.assertNotIn("before_import", reasons)
             self.assertNotIn("exit", reasons)
 
+    def test_startup_snapshot_can_be_switched_off(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            self.assertTrue(self.client.get("/api/backups").json()["startup_backup"])
+            saved = self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "on_change_enabled": False, "startup_enabled": False},
+            ).json()
+            self.assertFalse(saved["startup_backup"])
+            main.startup()
+            reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
+            self.assertNotIn("startup", reasons)
+            self.assertIn("daily", reasons)
+            main.stop_automatic_backup_worker()
+
     def test_restore_preview_lists_projects_and_reports_integrity(self):
         project = self.client.post(
             "/api/projects", json={"title": "预览作品", "description": ""}
