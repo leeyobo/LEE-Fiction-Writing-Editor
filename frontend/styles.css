@@ -716,11 +716,13 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-toolbar #refreshBackupsButton { margin-left: auto; }
 .automatic-backup-period { display: flex; align-items: center; gap: 7px; margin: -1px 0 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; color: #526681; background: #fbfdff; font-size: 10px; }
 .backup-schedule-row[hidden] { display: none; }
-.modal .automatic-backup-period { gap: 8px; margin: 0 0 14px; padding: 10px 12px; font-size: 12px; }
+.modal .automatic-backup-period { flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 12px; font-size: 12px; }
 .modal .automatic-backup-period label { display: block; flex: 0 0 auto; margin: 0; color: #526681; font-size: 12px; white-space: nowrap; }
-.modal .automatic-backup-period input, .modal .automatic-backup-period select { width: auto; margin: 0; font-size: 12px; }
-.modal .automatic-backup-period input { flex: 0 0 90px; }
-.modal .automatic-backup-period select { flex: 0 0 auto; min-width: 88px; }
+.modal .automatic-backup-period input, .modal .automatic-backup-period select { width: auto; min-height: 36px; margin: 0; font-size: 13px; }
+.modal .automatic-backup-period input { flex: 1 1 80px; min-width: 0; }
+.modal .automatic-backup-period select { flex: 1 1 110px; min-width: 0; }
+.modal .automatic-backup-next { flex: 1 1 100%; margin: 0; font-size: 11px; white-space: normal; }
+.modal .automatic-backup-next:empty { display: none; }
 .automatic-backup-period input, .automatic-backup-period select { min-height: 29px; border: 1px solid var(--line); border-radius: 7px; color: #263b5b; background: white; font-size: 10px; }
 .automatic-backup-period input { width: 62px; padding: 4px 7px; }
 .automatic-backup-period select { padding: 4px 20px 4px 7px; }
