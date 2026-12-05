@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v94-startup-toggle";
+const DESKTOP_ASSET_BUILD = "v95-backup-limit";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -521,7 +521,7 @@ function renderBackups() {
   const backups = state.backups || [];
   const latest = backups[0];
   $("#backupStatus").innerHTML = `
-    <div class="backup-status-card"><small>${escapeHtml(tr("备份数量"))}</small><strong>${backups.length}</strong></div>
+    <div class="backup-status-card"><div class="backup-count-head"><small>${escapeHtml(tr("备份数量"))}</small>${isDesktopRuntime() ? `<button id="backupLimitButton" class="backup-limit-button" type="button">${escapeHtml(t("backups.limitTitle", {}, "最大备份数量"))}</button>` : ""}</div><strong>${backups.length}${info.max_backups > 0 ? `<span class="backup-count-max"> / ${info.max_backups}</span>` : ""}</strong></div>
     <div class="backup-status-card" title="${escapeHtml(info.backup_directory || "")}"><small>${escapeHtml(tr("最近备份"))}</small><strong>${latest ? escapeHtml(formatBackupDate(latest.created_at)) : "—"}</strong></div>
     ${info.warning ? `<div class="backup-status-card backup-status-warning"><small>${escapeHtml(tr("自动备份警告"))}</small><strong title="${escapeHtml(info.warning)}">${escapeHtml(info.warning)}</strong></div>` : ""}`;
   $("#openBackupFolderButton").hidden = !isDesktopRuntime();
@@ -545,6 +545,41 @@ function renderBackups() {
       <div class="backup-item-actions"><button class="backup-restore" data-backup-action="restore" type="button">${escapeHtml(tr("恢复"))}</button><button data-backup-action="download" type="button">${escapeHtml(tr("下载"))}</button><button class="backup-delete" data-backup-action="delete" type="button">${escapeHtml(tr("删除"))}</button></div>
     </article>`;
   }).join("");
+}
+
+async function saveBackupLimit() {
+  const value = Number($("#backupLimitInput").value);
+  if (!Number.isInteger(value) || value < 0 || value > 1000) {
+    toast(t("backups.limitInvalid", {}, "请输入 0 到 1000 之间的整数"));
+    return;
+  }
+  const button = $("#saveBackupLimitButton");
+  button.disabled = true;
+  try {
+    const result = await api("/api/backups/limit", { method: "PUT", body: JSON.stringify({ max_backups: value }) });
+    $("#backupLimitDialog").close();
+    await loadBackups();
+    toast(value === 0
+      ? t("backups.limitCleared", {}, "已取消备份数量上限")
+      : t("backups.limitSaved", { count: value, deleted: result.deleted }, `最多保留 ${value} 份，已清理 ${result.deleted} 份最早的备份`));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+function updateBackupLimitWarning() {
+  const value = Number($("#backupLimitInput").value);
+  const total = (state.backups || []).length;
+  const warning = $("#backupLimitWarning");
+  const extra = Number.isInteger(value) && value > 0 ? total - value : 0;
+  warning.hidden = extra <= 0;
+  if (extra > 0) warning.textContent = t("backups.limitWarning", { count: extra }, `保存后会立即删除最早的 ${extra} 份备份，无法找回`);
+}
+
+function openBackupLimitDialog() {
+  $("#backupLimitInput").value = String(Number(state.backupInfo?.max_backups) || 0);
+  updateBackupLimitWarning();
+  $("#backupLimitDialog").showModal();
+  $("#backupLimitInput").select();
 }
 
 async function loadBackups() {
@@ -5195,6 +5230,12 @@ function bindEvents() {
   });
   $("#backupIntervalChip")?.addEventListener("click", () => $("#backupScheduleDialog").showModal());
   $("#cancelAutomaticBackupButton")?.addEventListener("click", () => $("#backupScheduleDialog").close());
+  $("#backupStatus")?.addEventListener("click", event => {
+    if (event.target.closest("#backupLimitButton")) openBackupLimitDialog();
+  });
+  $("#backupLimitInput")?.addEventListener("input", updateBackupLimitWarning);
+  $("#cancelBackupLimitButton")?.addEventListener("click", () => $("#backupLimitDialog").close());
+  $("#saveBackupLimitButton")?.addEventListener("click", saveBackupLimit);
   $("#backupScheduleDialog")?.addEventListener("close", syncAutomaticBackupControls);
   $("#changeBackupEnabled")?.addEventListener("change", () => {
     updateAutomaticBackupControls();

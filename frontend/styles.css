@@ -713,6 +713,12 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-status-card small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
 .backup-status-card strong { display: block; overflow: hidden; color: #30476a; font-size: 18px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .backup-status-warning { grid-column: 1 / -1; border-color: #efc46e; background: #fff8e7; }
+.backup-count-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.backup-count-head small { margin-bottom: 0; }
+.backup-limit-button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: #3b5f9a; background: white; font-size: 10px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+.backup-limit-button:hover { border-color: #9eb9df; background: #f1f7ff; }
+.backup-count-max { color: var(--muted); font-size: 12px; font-weight: 500; }
+.night-mode .backup-limit-button { color: #dbeafe; border-color: #40506a; background: #1d293b; }
 .backup-status-warning strong { color: #8b5b14; font-size: 12px; }
 .backup-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup-toolbar button { min-height: 38px; padding: 8px 13px; border-radius: 9px; cursor: pointer; }

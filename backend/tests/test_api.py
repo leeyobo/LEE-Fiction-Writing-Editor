@@ -417,6 +417,35 @@ class ApiFlowTest(unittest.TestCase):
             self.assertIn("daily", reasons)
             main.stop_automatic_backup_worker()
 
+    def test_max_backup_count_keeps_only_the_newest_snapshots(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "on_change_enabled": False},
+            )
+            ids = []
+            for index in range(5):
+                ids.append(self.client.post("/api/backups", json={"label": f"m{index}"}).json()["id"])
+                time.sleep(0.01)
+            self.assertEqual(self.client.get("/api/backups").json()["max_backups"], 0)
+            self.assertEqual(self.client.put("/api/backups/limit", json={"max_backups": -1}).status_code, 422)
+
+            result = self.client.put("/api/backups/limit", json={"max_backups": 3}).json()
+            self.assertEqual(result["deleted"], 2)
+            kept = [item["id"] for item in self.client.get("/api/backups").json()["backups"]]
+            self.assertEqual(len(kept), 3)
+            self.assertEqual(set(kept), set(ids[2:]))
+
+            newest = self.client.post("/api/backups", json={"label": "newest"}).json()["id"]
+            kept = [item["id"] for item in self.client.get("/api/backups").json()["backups"]]
+            self.assertEqual(len(kept), 3)
+            self.assertIn(newest, kept)
+            self.assertNotIn(ids[2], kept)
+
+            self.client.put("/api/backups/limit", json={"max_backups": 0})
+            self.client.post("/api/backups", json={"label": "more"})
+            self.assertEqual(len(self.client.get("/api/backups").json()["backups"]), 4)
+
     def test_restore_preview_lists_projects_and_reports_integrity(self):
         project = self.client.post(
             "/api/projects", json={"title": "预览作品", "description": ""}

@@ -281,6 +281,16 @@
       </form>
     </dialog>
 
+    <dialog id="backupLimitDialog" class="modal">
+      <form method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">RETENTION</p><h2 data-i18n="backups.limitTitle">最大备份数量</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <p class="modal-copy" data-i18n="backups.limitHint">超过上限后，会自动删除最早的备份，只保留最新的这些份。填 0 表示不限制。</p>
+        <div class="automatic-backup-period"><label for="backupLimitInput" data-i18n="backups.limitLabel">最多保留</label><input id="backupLimitInput" type="number" min="0" max="1000" step="1" value="0"><span data-i18n="backups.limitUnit">份</span></div>
+        <p id="backupLimitWarning" class="backup-policy" hidden></p>
+        <div class="modal-actions"><button id="cancelBackupLimitButton" class="secondary-button" type="button" data-i18n="common.cancel">取消</button><button id="saveBackupLimitButton" class="primary-button" type="button" data-i18n="common.save">保存</button></div>
+      </form>
+    </dialog>
+
     <dialog id="backupConfirmDialog" class="modal confirm-modal backup-confirm-modal">
       <form method="dialog">
         <div class="modal-heading"><div><p id="backupConfirmEyebrow" class="eyebrow danger-eyebrow">SAFE RESTORE</p><h2 id="backupConfirmTitle">确认恢复备份？</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>

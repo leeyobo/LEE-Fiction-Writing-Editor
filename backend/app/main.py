@@ -974,6 +974,7 @@ def get_backups():
         "on_change_backup": bool(preferences["on_change_enabled"]),
         "exit_backup": bool(preferences.get("exit_enabled", True)),
         "startup_backup": bool(preferences.get("startup_enabled", True)),
+        "max_backups": int(preferences.get("max_backups", 0)),
         "before_import_backup": bool(preferences.get("before_import_enabled", True)),
         "desktop": desktop_backups_enabled(),
         "database": {"ok": DATABASE_STATE["ok"], "error": DATABASE_STATE["error"]},
@@ -993,6 +994,22 @@ def get_backups():
             "backup_directory": str(directory.resolve()),
         })
     return response
+
+
+class BackupLimitUpdate(BaseModel):
+    max_backups: int = Field(ge=0, le=1000)
+
+
+@app.put("/api/backups/limit", dependencies=[Depends(authorize)])
+def update_backup_limit(payload: BackupLimitUpdate):
+    if not desktop_backups_enabled():
+        raise HTTPException(status_code=400, detail="只有桌面版可以设置备份数量上限")
+    save_backup_settings(DATABASE_PATH, max_backups=payload.max_backups)
+    try:
+        deleted = prune_snapshots(DATABASE_PATH)
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"清理旧备份失败：{exception}") from exception
+    return {"max_backups": payload.max_backups, "deleted": len(deleted)}
 
 
 @app.put("/api/backups/automatic", dependencies=[Depends(authorize)])

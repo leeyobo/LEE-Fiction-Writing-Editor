@@ -57,9 +57,17 @@ def get_backup_settings(database_path: Path) -> dict:
         "on_change_enabled": bool(payload.get("on_change_enabled", automatic_enabled)),
         "exit_enabled": bool(payload.get("exit_enabled", True)),
         "startup_enabled": bool(payload.get("startup_enabled", True)),
+        "max_backups": _normalize_max_backups(payload.get("max_backups", 0)),
         "before_import_enabled": bool(payload.get("before_import_enabled", True)),
         "automatic_interval_minutes": min(10080, max(1, interval)),
     }
+
+
+def _normalize_max_backups(value) -> int:
+    try:
+        return min(1000, max(0, int(value)))
+    except (TypeError, ValueError):
+        return 0
 
 
 def save_backup_settings(database_path: Path, **changes) -> dict:
@@ -303,6 +311,15 @@ def prune_snapshots(database_path: Path) -> list[str]:
     deleted: list[str] = []
     for group, items in groups.items():
         for item in items[RETENTION_LIMITS[group]:]:
+            delete_snapshot(database_path, item["id"])
+            deleted.append(item["id"])
+    # Optional global cap chosen by the user: keep only the newest N snapshots
+    # of any kind. 0 means no global cap.
+    max_backups = get_backup_settings(database_path)["max_backups"]
+    if max_backups > 0:
+        removed = set(deleted)
+        remaining = [item for item in snapshots if item["id"] not in removed]
+        for item in remaining[max_backups:]:
             delete_snapshot(database_path, item["id"])
             deleted.append(item["id"])
     return deleted
