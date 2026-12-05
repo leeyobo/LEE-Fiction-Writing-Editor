@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v96-desktop-stability";
+const DESKTOP_ASSET_BUILD = "v97-remote-backup";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -80,6 +80,8 @@ const state = {
   backups: [],
   backupInfo: null,
   pendingBackupAction: null,
+  remoteInfo: null,
+  remoteVersions: [],
 };
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
@@ -606,6 +608,154 @@ async function openBackupManager() {
   $("#appSettingsDialog").close();
   if (!$("#backupDialog").open) $("#backupDialog").showModal();
   try { await loadBackups(); } catch (error) { toast(error.message); }
+}
+
+function remoteStatusLabel(status) {
+  return t(`remote.status.${status}`, {}, ({ head: "最新", history: "历史", conflict: "冲突" })[status] || status);
+}
+
+function renderRemoteBackup() {
+  const info = state.remoteInfo || {};
+  const config = info.config || {};
+  const latestLocal = state.backups?.[0];
+  const latestRemote = state.remoteVersions?.[0];
+  const connection = config.configured
+    ? t("remote.configured", {}, "已配置")
+    : t("remote.notConfigured", {}, "尚未配置");
+  $("#remoteSummary").innerHTML = `
+    <div class="backup-status-card"><small>${escapeHtml(t("remote.connection", {}, "远程保管库"))}</small><strong>${escapeHtml(connection)}</strong></div>
+    <div class="backup-status-card"><small>${escapeHtml(t("remote.lastLocal", {}, "上次本地备份"))}</small><strong>${latestLocal ? escapeHtml(formatBackupDate(latestLocal.created_at)) : "—"}</strong></div>
+    <div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${latestRemote?.created_at || info.last_upload_at ? escapeHtml(formatBackupDate(latestRemote?.created_at || info.last_upload_at)) : "—"}</strong></div>
+    ${info.last_error ? `<div class="backup-status-card remote-error"><small>${escapeHtml(t("remote.lastError", {}, "最近错误"))}</small><strong>${escapeHtml(info.last_error)}</strong></div>` : ""}`;
+  $("#remoteConflictCard").hidden = !info.conflict;
+  $("#remoteServerUrl").value = config.server_url || "";
+  $("#remoteDeviceName").value = config.device_name || "";
+  $("#remoteInterval").value = String(config.interval_minutes || 30);
+  $("#remoteKeepVersions").value = String(config.keep_versions || 20);
+  $("#remoteAutoUpload").checked = config.auto_upload !== false;
+  $("#remoteApiKey").value = "";
+  $("#remotePassphrase").value = "";
+  $("#remoteApiKey").placeholder = config.has_api_key
+    ? t("remote.secretKept", {}, "已保存；留空保持不变")
+    : t("remote.apiKeyOptional", {}, "服务器未设置时可留空");
+  $("#remotePassphrase").placeholder = config.has_passphrase
+    ? t("remote.secretKept", {}, "已保存；留空保持不变")
+    : t("remote.passphrasePlaceholder", {}, "至少 8 个字符；请妥善保存");
+  $("#uploadRemoteButton").disabled = !config.configured || Boolean(info.conflict);
+  $("#clearRemoteConfigButton").disabled = !config.configured;
+
+  const versions = state.remoteVersions || [];
+  $("#remoteVersionList").innerHTML = versions.length
+    ? versions.map(item => `<article class="backup-item${item.is_last_synced ? " remote-version-current" : ""}" data-remote-version-id="${escapeHtml(item.id)}">
+      <div class="backup-item-main"><div class="backup-item-heading"><span class="remote-version-status" data-status="${escapeHtml(item.status)}">${escapeHtml(remoteStatusLabel(item.status))}</span><strong>${escapeHtml(item.device_name || t("common.unknown", {}, "未知设备"))}</strong></div>
+      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span><span>${escapeHtml(formatFileSize(item.size))}</span>${item.is_this_device ? `<span>${escapeHtml(t("remote.thisDevice", {}, "此设备"))}</span>` : ""}${item.is_last_synced ? `<span>${escapeHtml(t("remote.localBase", {}, "本机同步基线"))}</span>` : ""}</div></div>
+      <div class="backup-item-actions"><button data-remote-action="restore" type="button">${escapeHtml(t("remote.downloadRestore", {}, "下载并恢复"))}</button><button class="backup-delete" data-remote-action="delete" type="button"${item.status === "head" ? " disabled" : ""}>${escapeHtml(t("common.delete", {}, "删除"))}</button></div>
+    </article>`).join("")
+    : `<div class="backup-empty">${escapeHtml(config.configured ? t("remote.noVersions", {}, "服务器上还没有远程版本。") : t("remote.configureFirst", {}, "填写服务器与加密设置后，即可创建第一份远程备份。"))}</div>`;
+}
+
+async function loadRemoteBackup() {
+  $("#remoteSummary").innerHTML = `<div class="backup-status-card"><small>${escapeHtml(t("remote.state", {}, "状态"))}</small><strong>${escapeHtml(t("remote.loading", {}, "正在读取远程备份…"))}</strong></div>`;
+  const [remote, local] = await Promise.all([api("/api/remote"), api("/api/backups")]);
+  state.remoteInfo = remote;
+  state.backupInfo = local;
+  state.backups = local.backups || [];
+  state.remoteVersions = [];
+  renderRemoteBackup();
+  if (remote.config?.configured) {
+    const result = await api("/api/remote/versions");
+    state.remoteVersions = result.versions || [];
+  }
+  renderRemoteBackup();
+}
+
+async function openRemoteBackup() {
+  if (!isDesktopRuntime()) return;
+  $("#appSettingsDialog").close();
+  if (!$("#remoteBackupDialog").open) $("#remoteBackupDialog").showModal();
+  try { await loadRemoteBackup(); } catch (error) { toast(error.message); }
+}
+
+async function saveRemoteConfig() {
+  const button = $("#saveRemoteConfigButton");
+  const payload = {
+    server_url: $("#remoteServerUrl").value.trim(),
+    device_name: $("#remoteDeviceName").value.trim(),
+    auto_upload: $("#remoteAutoUpload").checked,
+    interval_minutes: Number($("#remoteInterval").value),
+    keep_versions: Number($("#remoteKeepVersions").value),
+  };
+  const apiKey = $("#remoteApiKey").value.trim();
+  const passphrase = $("#remotePassphrase").value;
+  if (apiKey) payload.api_key = apiKey;
+  if (passphrase) payload.passphrase = passphrase;
+  button.disabled = true;
+  try {
+    await api("/api/remote/config", { method: "PUT", body: JSON.stringify(payload) });
+    await api("/api/remote/connect", { method: "POST", body: "{}" });
+    await loadRemoteBackup();
+    toast(t("remote.connectionOk", {}, "远程保管库连接成功"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function uploadRemoteBackup() {
+  const button = $("#uploadRemoteButton");
+  button.disabled = true;
+  try {
+    await flushPendingProjectEdits();
+    const result = await api("/api/remote/upload", { method: "POST", body: JSON.stringify({ force: false }) });
+    await loadRemoteBackup();
+    toast(result.result?.conflict
+      ? t("remote.uploadConflict", {}, "已保留冲突版本，请选择处理方式")
+      : t("remote.uploaded", {}, "加密备份已上传"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function resolveRemoteConflict(mode) {
+  if (mode === "overwrite_remote" && !window.confirm(t("remote.overwriteConfirm", {}, "确定用本机版本替换远程最新版吗？远程旧版仍会作为历史版本保留。"))) return;
+  const button = mode === "keep_both" ? $("#keepBothRemoteButton") : $("#overwriteRemoteButton");
+  button.disabled = true;
+  try {
+    await flushPendingProjectEdits();
+    const result = await api("/api/remote/resolve", { method: "POST", body: JSON.stringify({ mode }) });
+    if (mode === "keep_both") await connect();
+    await loadRemoteBackup();
+    toast(mode === "keep_both"
+      ? t("remote.keptBoth", { count: result.merge?.conflict_copies || 0 }, `已保留两边内容，并生成 ${result.merge?.conflict_copies || 0} 个冲突副本`)
+      : t("remote.overwritten", {}, "远程最新版已更新，旧版仍保留在历史中"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function restoreRemoteVersion(versionId) {
+  try {
+    const snapshot = await api(`/api/remote/versions/${encodeURIComponent(versionId)}/download`, { method: "POST", body: "{}" });
+    await loadBackups();
+    $("#remoteBackupDialog").close();
+    if (!$("#backupDialog").open) $("#backupDialog").showModal();
+    await openBackupConfirmation("restore", snapshot.id);
+  } catch (error) { toast(error.message); }
+}
+
+async function deleteRemoteVersion(versionId) {
+  if (!window.confirm(t("remote.deleteConfirm", {}, "删除这个远程版本？它会先进入服务器回收站。"))) return;
+  try {
+    await api(`/api/remote/versions/${encodeURIComponent(versionId)}`, { method: "DELETE" });
+    await loadRemoteBackup();
+    toast(t("remote.deleted", {}, "远程版本已移入服务器回收站"));
+  } catch (error) { toast(error.message); }
+}
+
+async function clearRemoteConfig() {
+  if (!window.confirm(t("remote.disconnectConfirm", {}, "移除此设备上的服务器地址、API Key 和加密口令？服务器上的备份不会删除。"))) return;
+  try {
+    await api("/api/remote/config", { method: "DELETE" });
+    state.remoteVersions = [];
+    await loadRemoteBackup();
+    toast(t("remote.disconnected", {}, "此设备的远程备份配置已移除"));
+  } catch (error) { toast(error.message); }
 }
 
 async function createManualBackup() {
@@ -1932,6 +2082,7 @@ async function boot() {
   loadSplitViewLayout();
   bindEvents();
   $("#openLogFolderButton").hidden = !isDesktopRuntime();
+  $("#openRemoteBackupButton").hidden = !isDesktopRuntime();
   await watchDesktopBackend();
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
@@ -5317,7 +5468,21 @@ function bindEvents() {
   $("#editorMapButton").addEventListener("click", () => switchView("map"));
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
+  $("#openRemoteBackupButton")?.addEventListener("click", openRemoteBackup);
   $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
+  $("#saveRemoteConfigButton")?.addEventListener("click", saveRemoteConfig);
+  $("#uploadRemoteButton")?.addEventListener("click", uploadRemoteBackup);
+  $("#refreshRemoteButton")?.addEventListener("click", () => loadRemoteBackup().catch(error => toast(error.message)));
+  $("#keepBothRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("keep_both"));
+  $("#overwriteRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("overwrite_remote"));
+  $("#clearRemoteConfigButton")?.addEventListener("click", clearRemoteConfig);
+  $("#remoteVersionList")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-remote-action]");
+    const item = event.target.closest("[data-remote-version-id]");
+    if (!button || !item || button.disabled) return;
+    if (button.dataset.remoteAction === "restore") restoreRemoteVersion(item.dataset.remoteVersionId);
+    else deleteRemoteVersion(item.dataset.remoteVersionId);
+  });
   $("#createBackupButton")?.addEventListener("click", createManualBackup);
   $("#automaticBackupEnabled")?.addEventListener("change", () => {
     updateAutomaticBackupControls();

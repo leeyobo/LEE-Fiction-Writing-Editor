@@ -769,6 +769,39 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-item-actions .backup-delete:hover { border-color: #efb6be; color: #a52f40; background: #fff0f2; }
 .backup-item[data-corrupt="true"] { border-color: #efb6be; background: #fff9fa; }
 .backup-item[data-corrupt="true"] .backup-restore { pointer-events: none; opacity: .45; }
+.remote-backup-modal { width: min(820px, calc(100% - 32px)); }
+.remote-backup-modal[open] > form { overflow-y: auto; }
+.remote-backup-modal > form > .remote-version-list { flex: 0 0 auto; min-height: 80px; overflow: visible; }
+.remote-intro { margin: -7px 0 12px; }
+.remote-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 10px; }
+.remote-summary .backup-status-card strong { font-size: 13px; }
+.remote-summary .remote-error { grid-column: 1 / -1; border-color: #efc46e; background: #fff8e7; }
+.remote-summary .remote-error strong { color: #8b5b14; font-size: 12px; white-space: normal; }
+.remote-conflict { margin-bottom: 10px; padding: 13px; border: 1px solid #efc46e; border-radius: 11px; background: #fff8e7; }
+.remote-conflict > strong { color: #85560e; font-size: 13px; }
+.remote-conflict p { margin: 5px 0 10px; color: #715b36; font-size: 11px; line-height: 1.55; }
+.remote-conflict-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.remote-config { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdff; }
+.remote-config summary { padding: 11px 13px; color: #30476a; cursor: pointer; font-size: 12px; font-weight: 700; }
+.remote-config[open] summary { border-bottom: 1px solid var(--line); }
+.remote-config-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 12px 13px 4px; }
+.remote-config-grid label { min-width: 0; margin: 0; }
+.remote-config-grid label > span { display: block; margin-bottom: 5px; }
+.remote-config-grid input { width: 100%; margin: 0; }
+.remote-config-grid .remote-wide { grid-column: 1 / -1; }
+.modal .remote-config-grid .remote-auto { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 6px 0; }
+.modal .remote-config-grid .remote-auto input { width: auto; margin: 0; }
+.modal .remote-config-grid .remote-auto span { margin: 0; }
+.remote-config .connection-help { margin: 3px 13px 10px; }
+.remote-config-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 0 13px 13px; }
+.remote-toolbar { margin-bottom: 10px; }
+.remote-toolbar #refreshRemoteButton { margin-left: auto; }
+.remote-version-list { margin-top: 0; }
+.remote-version-status { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; color: #2457a6; background: #e8f1ff; font-size: 9px; font-weight: 700; }
+.remote-version-status[data-status="head"] { color: #326548; background: #e8f7ee; }
+.remote-version-status[data-status="conflict"] { color: #8b5b14; background: #fff3d9; }
+.remote-version-current { box-shadow: inset 3px 0 0 #3b82f6; }
+.remote-version-list .backup-delete:disabled { opacity: .45; cursor: not-allowed; }
 .backup-confirm-modal .confirm-warning { font-size: 20px; }
 .backup-confirm-modal .modal-copy { overflow-wrap: anywhere; }
 .project-list { display: grid; gap: 8px; max-height: 340px; overflow: auto; }
@@ -893,6 +926,12 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .backup-toggle:hover { background: #26364e; }
 .night-mode .backup-toggle[data-enabled="true"] { color: #86efac; border-color: #246548; background: #142f29; }
 .night-mode .backup-toggle input:checked + .backup-toggle-track { background: #22a06b; }
+.night-mode .remote-config { border-color: #3b506f; background: #18283c; }
+.night-mode .remote-config[open] summary { border-color: #3b506f; }
+.night-mode .remote-config summary { color: #dbeafe; }
+.night-mode .remote-conflict, .night-mode .remote-summary .remote-error { border-color: #765a2a; background: #352b1d; }
+.night-mode .remote-conflict > strong, .night-mode .remote-summary .remote-error strong { color: #f6ce83; }
+.night-mode .remote-conflict p { color: #d6c29d; }
 .night-mode .automatic-backup-period { color: #dbeafe; border-color: #3b506f; background: #1e2a3e; }
 .night-mode .automatic-backup-period input, .night-mode .automatic-backup-period select { color: #dbeafe; border-color: #3b506f; background: #172235; }
 .night-mode .inspector-tip { color: #b2c0d3; background: #202f45; }
@@ -952,6 +991,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .backup-toolbar #refreshBackupsButton { margin-left: 0; }
   .automatic-backup-period { flex-wrap: wrap; }
   .automatic-backup-next { flex: 1 1 100%; margin-left: 0; }
+  .remote-summary, .remote-config-grid { grid-template-columns: 1fr; }
+  .remote-config-grid .remote-wide { grid-column: auto; }
+  .remote-config-actions { grid-template-columns: 1fr; }
+  .remote-config-actions span { display: none; }
   body { overflow: hidden; }
   .app-shell { grid-template-rows: 58px minmax(0,1fr) 60px; }
   .topbar { grid-template-columns: auto 1fr auto; height: 58px; padding: 0 12px; }

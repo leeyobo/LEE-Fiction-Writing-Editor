@@ -1,0 +1,325 @@
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import uvicorn
+from fastapi.testclient import TestClient
+
+from app import main, remote_sync, vault as vault_store, vaultcrypto
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class VaultUnitTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.vault = vault_store.Vault(Path(self.temp.name))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def commit(self, parent=None, force=False, keep=20):
+        staging = self.vault.new_staging_path()
+        staging.write_bytes(b"x" * 10)
+        return self.vault.commit(
+            staging, size=10, sha256="0" * 64, parent=parent, device_id="d", device_name="dev",
+            label="t", keep=keep, force=force,
+        )
+
+    def test_sequential_commits_advance_head_and_prune(self):
+        parent = None
+        for _ in range(5):
+            result = self.commit(parent, keep=3)
+            self.assertFalse(result["conflict"])
+            parent = result["version"]["id"]
+        self.assertEqual(self.vault.head(), parent)
+        self.assertEqual(len(self.vault.list_versions()), 3)
+        self.assertEqual(len(self.vault.list_trash()), 2)
+
+    def test_stale_parent_creates_conflict_copy_without_moving_head(self):
+        first = self.commit()["version"]["id"]
+        second = self.commit(first)["version"]["id"]
+        stale = self.commit(first)
+        self.assertTrue(stale["conflict"])
+        self.assertEqual(self.vault.head(), second)
+        statuses = {item["id"]: item["status"] for item in self.vault.list_versions()}
+        self.assertEqual(statuses[stale["version"]["id"]], "conflict")
+
+    def test_force_overwrites_head_but_keeps_previous_version(self):
+        first = self.commit()["version"]["id"]
+        second = self.commit(first)["version"]["id"]
+        forced = self.commit(first, force=True)
+        self.assertFalse(forced["conflict"])
+        self.assertEqual(self.vault.head(), forced["version"]["id"])
+        self.assertIn(second, {item["id"] for item in self.vault.list_versions()})
+
+    def test_head_cannot_be_deleted_and_deleted_versions_are_recoverable(self):
+        first = self.commit()["version"]["id"]
+        second = self.commit(first)["version"]["id"]
+        with self.assertRaises(vault_store.VaultError) as raised:
+            self.vault.delete(second)
+        self.assertEqual(raised.exception.code, "VAULT_HEAD_PROTECTED")
+        self.vault.delete(first)
+        self.assertNotIn(first, {item["id"] for item in self.vault.list_versions()})
+        self.vault.restore_from_trash(first)
+        self.assertIn(first, {item["id"] for item in self.vault.list_versions()})
+
+    def test_rejects_path_like_ids(self):
+        with self.assertRaises(vault_store.VaultError):
+            self.vault.get_version("../head")
+
+    def test_check_blob_is_write_once(self):
+        self.vault.set_check(b"abc")
+        with self.assertRaises(vault_store.VaultError):
+            self.vault.set_check(b"def")
+
+
+class CryptoTest(unittest.TestCase):
+    def test_roundtrip_wrong_passphrase_and_tamper(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            source = folder / "a.bin"
+            source.write_bytes(os.urandom(2_500_000))
+            encrypted, decrypted = folder / "a.enc", folder / "a.out"
+            vaultcrypto.encrypt_file("correct horse", source, encrypted)
+            vaultcrypto.decrypt_file("correct horse", encrypted, decrypted)
+            self.assertEqual(source.read_bytes(), decrypted.read_bytes())
+            with self.assertRaises(vaultcrypto.CryptoError):
+                vaultcrypto.decrypt_file("wrong passphrase", encrypted, folder / "x")
+            data = bytearray(encrypted.read_bytes())
+            data[len(data) // 2] ^= 1
+            tampered = folder / "t.enc"
+            tampered.write_bytes(bytes(data))
+            with self.assertRaises(vaultcrypto.CryptoError):
+                vaultcrypto.decrypt_file("correct horse", tampered, folder / "y")
+            truncated = folder / "c.enc"
+            truncated.write_bytes(encrypted.read_bytes()[: vaultcrypto.HEADER_LEN + vaultcrypto.CHUNK + vaultcrypto.TAG])
+            with self.assertRaises(vaultcrypto.CryptoError):
+                vaultcrypto.decrypt_file("correct horse", truncated, folder / "z")
+
+    def test_empty_file_and_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "e").write_bytes(b"")
+            vaultcrypto.encrypt_file("passphrase1", folder / "e", folder / "e.enc")
+            vaultcrypto.decrypt_file("passphrase1", folder / "e.enc", folder / "e.out")
+            self.assertEqual((folder / "e.out").read_bytes(), b"")
+        blob = vaultcrypto.encrypt_bytes("passphrase1", b"hello")
+        self.assertEqual(vaultcrypto.decrypt_bytes("passphrase1", blob), b"hello")
+
+
+class RemoteSyncFlowTest(unittest.TestCase):
+    API_KEY = "test-api-key-123"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.vault_dir = root / "vault"
+        cls.env = patch.dict(os.environ, {
+            "LEE_VAULT_ENABLED": "1",
+            "LEE_VAULT_DIR": str(cls.vault_dir),
+            "LEE_DESKTOP_MODE": "1",
+        })
+        cls.env.start()
+        cls.original = (main.DATABASE_PATH, main.API_KEY)
+        main.API_KEY = cls.API_KEY
+        cls.port = free_port()
+        cls.server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=cls.port, log_level="warning", lifespan="off"))
+        cls.thread = threading.Thread(target=cls.server.run, daemon=True)
+        cls.thread.start()
+        deadline = time.time() + 10
+        while not cls.server.started and time.time() < deadline:
+            time.sleep(0.05)
+        cls.url = f"http://127.0.0.1:{cls.port}"
+        cls.root = root
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp(dir=self.root))
+        self.vault_dir = base / "vault"
+        os.environ["LEE_VAULT_DIR"] = str(self.vault_dir)
+        self.devices = {}
+        for name in ("A", "B"):
+            folder = base / name
+            folder.mkdir()
+            self.devices[name] = folder / "lee.db"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.should_exit = True
+        cls.thread.join(timeout=10)
+        main.DATABASE_PATH, main.API_KEY = cls.original
+        cls.env.stop()
+        cls.temp.cleanup()
+
+    def use(self, name):
+        main.DATABASE_PATH = self.devices[name]
+        main.DATABASE_STATE.update(ok=True, error=None)
+        main.init_db()
+        return TestClient(main.app, headers={"Authorization": f"Bearer {self.API_KEY}"})
+
+    def configure(self, client, name, passphrase="a long passphrase"):
+        response = client.put("/api/remote/config", json={
+            "server_url": self.url, "api_key": self.API_KEY, "passphrase": passphrase,
+            "device_name": f"device-{name}",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        return client.post("/api/remote/connect")
+
+    def test_full_flow(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        project = a.post("/api/projects", json={"title": "第一部"}).json()
+        chapters = a.get(f"/api/projects/{project['id']}").json()
+        self.assertTrue(chapters)
+
+        uploaded = a.post("/api/remote/upload", json={"force": False})
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        self.assertFalse(uploaded.json()["result"]["conflict"])
+        status = a.get("/api/remote").json()
+        self.assertTrue(status["last_upload_at"])
+        self.assertNotIn("passphrase", status["config"])
+        self.assertTrue(status["config"]["has_passphrase"])
+
+        # server only holds ciphertext
+        blobs = list((self.vault_dir / "versions").glob("*.bin"))
+        self.assertTrue(blobs)
+        self.assertTrue(blobs[0].read_bytes().startswith(vaultcrypto.MAGIC))
+        self.assertNotIn(b"SQLite format 3", blobs[0].read_bytes()[:64])
+
+        # New computer: wrong passphrase rejected, right one downloads and restores.
+        b = self.use("B")
+        wrong = self.configure(b, "B", passphrase="not the passphrase")
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.json()["detail"]["code"], "REMOTE_WRONG_PASSPHRASE")
+        self.assertEqual(self.configure(b, "B").status_code, 200)
+        versions = b.get("/api/remote/versions").json()["versions"]
+        self.assertEqual(len(versions), 1)
+        self.assertEqual(versions[0]["status"], "head")
+        downloaded = b.post(f"/api/remote/versions/{versions[0]['id']}/download")
+        self.assertEqual(downloaded.status_code, 201, downloaded.text)
+        snapshot = downloaded.json()
+        self.assertEqual(snapshot["remote_version_id"], versions[0]["id"])
+        restored = b.post(f"/api/backups/{snapshot['id']}/restore", json={"confirm": True})
+        self.assertEqual(restored.status_code, 200, restored.text)
+        titles = [item["title"] for item in b.get("/api/projects").json()]
+        self.assertIn("第一部", titles)
+        self.assertEqual(b.get("/api/remote").json()["last_synced_version"], versions[0]["id"])
+
+        # Both devices edit from the same base -> conflict copy, head untouched.
+        b.post("/api/projects", json={"title": "B 设备新作"})
+        up_b = b.post("/api/remote/upload", json={"force": False})
+        self.assertFalse(up_b.json()["result"]["conflict"])
+        head_after_b = up_b.json()["result"]["version"]["id"]
+
+        a = self.use("A")
+        a.post("/api/projects", json={"title": "A 设备新作"})
+        up_a = a.post("/api/remote/upload", json={"force": False})
+        self.assertEqual(up_a.status_code, 200, up_a.text)
+        self.assertTrue(up_a.json()["result"]["conflict"])
+        status = a.get("/api/remote").json()
+        self.assertEqual(status["conflict"]["head"], head_after_b)
+        blocked = a.post("/api/remote/upload", json={"force": False})
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(blocked.json()["detail"]["code"], "REMOTE_CONFLICT_PENDING")
+        listing = a.get("/api/remote/versions").json()["versions"]
+        self.assertEqual({item["status"] for item in listing}, {"head", "history", "conflict"})
+
+        # Keep both: remote-only project is restored, local data kept, then sync resumes.
+        resolved = a.post("/api/remote/resolve", json={"mode": "keep_both"})
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        titles = [item["title"] for item in a.get("/api/projects").json()]
+        self.assertIn("A 设备新作", titles)
+        self.assertIn("B 设备新作", titles)
+        self.assertIsNone(a.get("/api/remote").json()["conflict"])
+        final = a.post("/api/remote/upload", json={"force": False})
+        self.assertFalse(final.json()["result"]["conflict"])
+
+        # Deleting a version moves it to the server trash; head is protected.
+        versions = a.get("/api/remote/versions").json()["versions"]
+        head = next(item for item in versions if item["status"] == "head")
+        self.assertEqual(a.delete(f"/api/remote/versions/{head['id']}").status_code, 502)
+        history = next(item for item in versions if item["status"] == "history")
+        self.assertEqual(a.delete(f"/api/remote/versions/{history['id']}").status_code, 204)
+        self.assertTrue(list((self.vault_dir / "trash").glob(f"{history['id']}.*")))
+
+    def test_conflict_copy_of_same_project_edited_on_both_devices(self):
+        db_a, db_b = self.devices["A"], self.devices["B"]
+        a = self.use("A")
+        self.configure(a, "A")
+        project = a.post("/api/projects", json={"title": "共同作品"}).json()
+        a.post("/api/remote/upload", json={"force": True})
+        b = self.use("B")
+        self.configure(b, "B")
+        # B pulls A's head via restore, then both edit the same project differently.
+        head = b.get("/api/remote/versions").json()["versions"][0]["id"]
+        snap = b.post(f"/api/remote/versions/{head}/download").json()
+        b.post(f"/api/backups/{snap['id']}/restore", json={"confirm": True})
+        chapter_id = b.get(f"/api/projects/{project['id']}").json()["chapters"][0]["id"]
+        b.patch(f"/api/chapters/{chapter_id}", json={"content": "B 设备正文"})
+        self.assertFalse(b.post("/api/remote/upload", json={"force": False}).json()["result"]["conflict"])
+        a = self.use("A")
+        a.patch(f"/api/chapters/{chapter_id}", json={"content": "A 设备正文"})
+        self.assertTrue(a.post("/api/remote/upload", json={"force": False}).json()["result"]["conflict"])
+        self.assertEqual(a.post("/api/remote/resolve", json={"mode": "keep_both"}).status_code, 200)
+        titles = [item["title"] for item in a.get("/api/projects").json()]
+        self.assertIn("共同作品", titles)
+        self.assertTrue(any("共同作品" in title and "冲突副本" in title for title in titles), titles)
+        contents = [
+            item["content"]
+            for listed in a.get("/api/projects").json()
+            for item in a.get(f"/api/projects/{listed['id']}").json()["chapters"]
+        ]
+        self.assertIn("A 设备正文", contents)
+        self.assertIn("B 设备正文", contents)
+        del db_a
+
+    def test_force_overwrite_resolution(self):
+        a = self.use("A")
+        self.configure(a, "A")
+        a.post("/api/remote/upload", json={"force": True})
+        b = self.use("B")
+        self.configure(b, "B")
+        b.post("/api/projects", json={"title": "覆盖测试"})
+        self.assertTrue(b.post("/api/remote/upload", json={"force": False}).json()["result"]["conflict"])
+        resolved = b.post("/api/remote/resolve", json={"mode": "overwrite_remote"})
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        self.assertIsNone(b.get("/api/remote").json()["conflict"])
+        head = next(item for item in b.get("/api/remote/versions").json()["versions"] if item["status"] == "head")
+        self.assertIsNotNone(head["overwrote"])
+        # the overwritten version is still available as history
+        self.assertIn(head["overwrote"], {item["id"] for item in b.get("/api/remote/versions").json()["versions"]})
+
+    def test_vault_requires_auth_and_remote_is_desktop_only(self):
+        import urllib.error
+        import urllib.request
+
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(f"{self.url}/api/vault/versions")
+        self.assertEqual(raised.exception.code, 401)
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": ""}):
+            client = self.use("A")
+            self.assertEqual(client.get("/api/remote").status_code, 400)
+
+    def test_rejects_bad_server_url_and_short_passphrase(self):
+        client = self.use("A")
+        bad = client.put("/api/remote/config", json={"server_url": "ftp://x"})
+        self.assertEqual(bad.json()["detail"]["code"], "REMOTE_URL_INVALID")
+        short = client.put("/api/remote/config", json={"passphrase": "short"})
+        self.assertEqual(short.json()["detail"]["code"], "REMOTE_PASSPHRASE_SHORT")
+
+
+if __name__ == "__main__":
+    unittest.main()

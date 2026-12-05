@@ -449,6 +449,7 @@ def import_package_as_snapshot(
     package_path: Path,
     *,
     label: str = "",
+    extra: dict | None = None,
 ) -> dict:
     """Validate a .leeproj package and store its database as an importable snapshot.
 
@@ -492,6 +493,7 @@ def import_package_as_snapshot(
         "verified_mtime_ns": stat.st_mtime_ns,
         "integrity_ok": True,
         **_database_counts(snapshot_path),
+        **(extra or {}),
     }
     _write_metadata(metadata_path, metadata)
     return metadata

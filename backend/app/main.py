@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -24,7 +25,8 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import leeproj
+from . import leeproj, remote_sync
+from . import vault as vault_store
 from .backups import (
     backup_directory,
     create_snapshot,
@@ -101,6 +103,7 @@ def mark_automatic_backup_dirty() -> None:
     """Record a successful data mutation for the desktop autosave worker."""
     if not desktop_backups_enabled():
         return
+    remote_sync.mark_dirty()
     global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CHANGE_AT
     current = time.monotonic()
     with BACKUP_TRIGGER_LOCK:
@@ -217,6 +220,18 @@ def start_automatic_backup_worker() -> None:
         daemon=True,
     )
     AUTO_BACKUP_THREAD.start()
+
+
+REMOTE_SYNC_WORKER: Optional[remote_sync.SyncWorker] = None
+
+
+def start_remote_sync_worker() -> None:
+    global REMOTE_SYNC_WORKER
+    if not desktop_backups_enabled():
+        return
+    if REMOTE_SYNC_WORKER is None:
+        REMOTE_SYNC_WORKER = remote_sync.SyncWorker(lambda: DATABASE_PATH, DB_LOCK, "0.20.0")
+    REMOTE_SYNC_WORKER.start()
 
 
 def stop_automatic_backup_worker() -> None:
@@ -879,7 +894,7 @@ async def track_desktop_mutations(request: Request, call_next):
         response.status_code < 400
         and request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
         and request.url.path.startswith("/api/")
-        and not request.url.path.startswith("/api/backups")
+        and not request.url.path.startswith(("/api/backups", "/api/remote", "/api/vault"))
     ):
         mark_automatic_backup_dirty()
     return response
@@ -940,11 +955,14 @@ def startup() -> None:
             # temporarily unavailable. It will retry after later edits, and a
             # user can still switch to another backup location.
             start_automatic_backup_worker()
+            start_remote_sync_worker()
 
 
 @app.on_event("shutdown")
 def shutdown() -> None:
     stop_automatic_backup_worker()
+    if REMOTE_SYNC_WORKER:
+        REMOTE_SYNC_WORKER.stop()
 
 
 @app.post("/api/desktop/shutdown")
@@ -1241,6 +1259,12 @@ def recover_backup(snapshot_id: str, payload: BackupRestore):
         if damaged:
             DATABASE_STATE.update(ok=True, error=None)
             start_automatic_backup_worker()
+            start_remote_sync_worker()
+        if desktop_backups_enabled():
+            if restored.get("remote_version_id"):
+                remote_sync.adopt_version(DATABASE_PATH, DB_LOCK, restored["remote_version_id"])
+            else:
+                remote_sync.mark_dirty()
         return {"restored": restored, "protection_backup": protection, "quarantined_database": quarantined}
     except FileNotFoundError as exception:
         raise HTTPException(status_code=404, detail=str(exception)) from exception
@@ -1248,6 +1272,301 @@ def recover_backup(snapshot_id: str, payload: BackupRestore):
         raise HTTPException(status_code=400, detail=str(exception)) from exception
     except Exception as exception:
         raise HTTPException(status_code=500, detail=f"恢复备份失败：{exception}") from exception
+
+
+def coded_error(status_code: int, code: str, message: str, params: Optional[dict] = None) -> HTTPException:
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message, "params": params or {}})
+
+
+# ---------------------------------------------------------------------------
+# Server side vault: stores client-side encrypted backup versions (opaque blobs).
+# ---------------------------------------------------------------------------
+MAX_VAULT_BYTES = int(os.getenv("LEE_VAULT_MAX_BYTES", str(2 * 1024 * 1024 * 1024)))
+
+
+def server_vault() -> vault_store.Vault:
+    if os.getenv("LEE_VAULT_ENABLED", "").strip() != "1":
+        raise coded_error(403, "VAULT_DISABLED", "此服务器未启用远程备份保管库")
+    if not API_KEY and os.getenv("LEE_VAULT_ALLOW_ANONYMOUS", "").strip() != "1":
+        raise coded_error(403, "VAULT_NEEDS_API_KEY", "启用保管库必须设置 LEE_API_KEY")
+    return vault_store.get_vault(Path(os.getenv("LEE_VAULT_DIR") or DATABASE_PATH.parent / "vault"))
+
+
+async def authorize_vault(request: Request, authorization: Optional[str] = Header(default=None)) -> None:
+    await authorize(request, authorization)
+    server_vault()
+
+
+def vault_http(error: vault_store.VaultError) -> HTTPException:
+    return coded_error(error.status, error.code, error.message, error.params)
+
+
+@app.get("/api/vault", dependencies=[Depends(authorize_vault)])
+def vault_info():
+    vault = server_vault()
+    return {"ok": True, "head": vault.head(), "has_check": vault.get_check() is not None, "max_bytes": MAX_VAULT_BYTES}
+
+
+@app.get("/api/vault/versions", dependencies=[Depends(authorize_vault)])
+def vault_versions():
+    vault = server_vault()
+    return {"versions": vault.list_versions(), "head": vault.head(), "trash": vault.list_trash()}
+
+
+@app.post("/api/vault/versions", status_code=201, dependencies=[Depends(authorize_vault)])
+async def vault_upload(
+    request: Request,
+    parent: str = "",
+    device_id: str = "",
+    device_name: str = "",
+    label: str = "",
+    keep: int = 20,
+    force: int = 0,
+):
+    vault = server_vault()
+    expected = request.headers.get("x-content-sha256", "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise coded_error(400, "VAULT_CHECKSUM_REQUIRED", "缺少 X-Content-SHA256 校验值")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_VAULT_BYTES:
+        raise coded_error(413, "VAULT_TOO_LARGE", "备份超过服务器允许的大小")
+    staging = vault.new_staging_path()
+    try:
+        digest = hashlib.sha256()
+        total = 0
+        with open(staging, "wb") as target:
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_VAULT_BYTES:
+                    raise coded_error(413, "VAULT_TOO_LARGE", "备份超过服务器允许的大小")
+                digest.update(chunk)
+                target.write(chunk)
+        if total == 0 or digest.hexdigest() != expected:
+            raise coded_error(400, "VAULT_CHECKSUM_MISMATCH", "上传数据校验失败，请重试")
+        try:
+            return await run_in_threadpool(
+                lambda: vault.commit(
+                    staging,
+                    size=total,
+                    sha256=expected,
+                    parent=parent or None,
+                    device_id=device_id,
+                    device_name=device_name,
+                    label=label,
+                    keep=keep,
+                    force=bool(force),
+                )
+            )
+        except vault_store.VaultError as error:
+            raise vault_http(error) from error
+    finally:
+        staging.unlink(missing_ok=True)
+
+
+@app.get("/api/vault/versions/{version_id}/download", dependencies=[Depends(authorize_vault)])
+def vault_download(version_id: str):
+    try:
+        meta, blob = server_vault().get_version(version_id)
+    except vault_store.VaultError as error:
+        raise vault_http(error) from error
+    return FileResponse(str(blob), media_type="application/octet-stream", headers={"X-Content-SHA256": meta["sha256"]})
+
+
+@app.delete("/api/vault/versions/{version_id}", status_code=204, dependencies=[Depends(authorize_vault)])
+def vault_delete(version_id: str):
+    try:
+        server_vault().delete(version_id)
+    except vault_store.VaultError as error:
+        raise vault_http(error) from error
+
+
+@app.post("/api/vault/trash/{version_id}/restore", dependencies=[Depends(authorize_vault)])
+def vault_restore_trash(version_id: str):
+    try:
+        return server_vault().restore_from_trash(version_id)
+    except vault_store.VaultError as error:
+        raise vault_http(error) from error
+
+
+@app.get("/api/vault/check", dependencies=[Depends(authorize_vault)])
+def vault_get_check():
+    data = server_vault().get_check()
+    if data is None:
+        raise coded_error(404, "VAULT_NO_CHECK", "保管库尚未设置口令校验")
+    return Response(content=data, media_type="application/octet-stream")
+
+
+@app.put("/api/vault/check", status_code=204, dependencies=[Depends(authorize_vault)])
+async def vault_put_check(request: Request):
+    data = await request.body()
+    if not data or len(data) > 4096:
+        raise coded_error(400, "VAULT_CHECK_INVALID", "口令校验数据无效")
+    try:
+        server_vault().set_check(data)
+    except vault_store.VaultError as error:
+        raise vault_http(error) from error
+
+
+# ---------------------------------------------------------------------------
+# Desktop client side of remote backup sync.
+# ---------------------------------------------------------------------------
+class RemoteConfigUpdate(BaseModel):
+    server_url: Optional[str] = Field(default=None, max_length=300)
+    api_key: Optional[str] = Field(default=None, max_length=500)
+    passphrase: Optional[str] = Field(default=None, max_length=500)
+    device_name: Optional[str] = Field(default=None, max_length=60)
+    auto_upload: Optional[bool] = None
+    interval_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
+    keep_versions: Optional[int] = Field(default=None, ge=1, le=100000)
+
+
+class RemoteUpload(BaseModel):
+    force: bool = False
+
+
+class RemoteResolve(BaseModel):
+    mode: Literal["keep_both", "overwrite_remote"]
+
+
+def remote_guard() -> None:
+    if not desktop_backups_enabled():
+        raise coded_error(400, "REMOTE_DESKTOP_ONLY", "远程备份同步仅在桌面版中可用")
+
+
+def remote_http(error) -> HTTPException:
+    if isinstance(error, remote_sync.RemoteError):
+        return coded_error(error.status, error.code, error.message, error.params)
+    if isinstance(error, leeproj.PackageError):
+        return coded_error(400, error.code, error.message, error.params)
+    return coded_error(500, "REMOTE_FAILED", str(error))
+
+
+def remote_status_payload() -> dict:
+    config = remote_sync.load_config(DATABASE_PATH)
+    return {
+        "desktop": desktop_backups_enabled(),
+        "config": remote_sync.public_config(config),
+        "last_upload_at": config["last_upload_at"],
+        "last_synced_version": config["last_synced_version"],
+        "last_error": config["last_error"],
+        "conflict": config["conflict"],
+        "pending_changes": bool(remote_sync._DIRTY["value"]),
+    }
+
+
+@app.get("/api/remote", dependencies=[Depends(authorize)])
+def remote_status():
+    remote_guard()
+    return remote_status_payload()
+
+
+@app.put("/api/remote/config", dependencies=[Depends(authorize)])
+def remote_update_config(payload: RemoteConfigUpdate):
+    remote_guard()
+    try:
+        remote_sync.update_config(DATABASE_PATH, payload.model_dump())
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+    return remote_status_payload()
+
+
+@app.delete("/api/remote/config", dependencies=[Depends(authorize)])
+def remote_clear_config():
+    remote_guard()
+    remote_sync.clear_config(DATABASE_PATH)
+    return remote_status_payload()
+
+
+@app.post("/api/remote/connect", dependencies=[Depends(authorize)])
+def remote_connect():
+    remote_guard()
+    try:
+        info = remote_sync.connect(DATABASE_PATH)
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+    return {**remote_status_payload(), "server": info}
+
+
+@app.get("/api/remote/versions", dependencies=[Depends(authorize)])
+def remote_versions():
+    remote_guard()
+    try:
+        return {"versions": remote_sync.list_versions(DATABASE_PATH)}
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+
+
+@app.post("/api/remote/upload", dependencies=[Depends(authorize)])
+def remote_upload(payload: RemoteUpload):
+    remote_guard()
+    try:
+        result = remote_sync.upload_now(
+            DATABASE_PATH, DB_LOCK, force=payload.force, trigger="manual", api_version="0.20.0"
+        )
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+    return {**remote_status_payload(), "result": result}
+
+
+@app.post("/api/remote/versions/{version_id}/download", status_code=201, dependencies=[Depends(authorize)])
+def remote_download(version_id: str):
+    """Fetch a remote version into the local backup list; restoring stays a separate, confirmed step."""
+    remote_guard()
+    handle, temporary_name = tempfile.mkstemp(suffix=".leeproj")
+    os.close(handle)
+    temporary_path = Path(temporary_name)
+    try:
+        meta = remote_sync.download_version_package(DATABASE_PATH, version_id, temporary_path)
+        label = f"远程：{meta.get('device_name') or '未知设备'} · {str(meta.get('created_at', ''))[:16].replace('T', ' ')}"
+        snapshot = import_package_as_snapshot(
+            DATABASE_PATH, DB_LOCK, temporary_path, label=label, extra={"remote_version_id": version_id}
+        )
+        prune_snapshots(DATABASE_PATH)
+        return snapshot
+    except (remote_sync.RemoteError, leeproj.PackageError) as error:
+        raise remote_http(error) from error
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.delete("/api/remote/versions/{version_id}", status_code=204, dependencies=[Depends(authorize)])
+def remote_delete_version(version_id: str):
+    remote_guard()
+    try:
+        remote_sync.delete_version(DATABASE_PATH, version_id)
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+
+
+@app.post("/api/remote/resolve", dependencies=[Depends(authorize)])
+def remote_resolve(payload: RemoteResolve):
+    remote_guard()
+    config = remote_sync.load_config(DATABASE_PATH)
+    conflict = config["conflict"]
+    if not conflict:
+        raise coded_error(400, "REMOTE_NO_CONFLICT", "当前没有需要处理的同步冲突")
+    try:
+        if payload.mode == "overwrite_remote":
+            result = remote_sync.upload_now(
+                DATABASE_PATH, DB_LOCK, force=True, trigger="manual", api_version="0.20.0"
+            )
+            return {**remote_status_payload(), "result": result}
+        head = conflict["head"]
+        with tempfile.TemporaryDirectory(prefix="lee-merge-") as work_name:
+            work = Path(work_name)
+            package = work / "head.leeproj"
+            remote_sync.download_version_package(DATABASE_PATH, head, package)
+            remote_db = work / "remote.sqlite"
+            leeproj.read_package(package, remote_db)
+            if not integrity_check(remote_db):
+                raise coded_error(400, "PACKAGE_DATABASE_CORRUPT", "远程备份未通过完整性检查")
+            snapshot_before_import("合并远程冲突副本前")
+            summary = remote_sync.merge_remote_copies(DATABASE_PATH, DB_LOCK, remote_db, device_name="远程")
+        remote_sync.adopt_version(DATABASE_PATH, DB_LOCK, head)
+        remote_sync.mark_dirty()
+        return {**remote_status_payload(), "merge": summary}
+    except (remote_sync.RemoteError, leeproj.PackageError) as error:
+        raise remote_http(error) from error
 
 
 @app.post("/api/recovery/reset", dependencies=[Depends(authorize)])
@@ -1263,6 +1582,7 @@ def reset_damaged_database(payload: BackupRestore):
             init_db()
             DATABASE_STATE.update(ok=True, error=None)
         start_automatic_backup_worker()
+        start_remote_sync_worker()
         return {"quarantined_database": str(quarantined) if quarantined else None}
     except Exception as exception:
         raise HTTPException(status_code=500, detail=f"重置数据库失败：{exception}") from exception

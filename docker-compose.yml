@@ -7,6 +7,9 @@ services:
       LEE_DATABASE_PATH: /data/lee.db
       LEE_API_KEY: ${LEE_API_KEY:-}
       LEE_CORS_ORIGINS: ${LEE_CORS_ORIGINS:-*}
+      LEE_VAULT_ENABLED: ${LEE_VAULT_ENABLED:-0}
+      LEE_VAULT_DIR: /data/vault
+      LEE_VAULT_MAX_BYTES: ${LEE_VAULT_MAX_BYTES:-2147483648}
     volumes:
       - lee-data:/data
     restart: unless-stopped
