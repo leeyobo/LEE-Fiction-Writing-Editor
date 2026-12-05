@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v89-backup-card-toggles";
+const DESKTOP_ASSET_BUILD = "v91-backup-export-dialog";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -395,8 +395,8 @@ function formatBackupDate(value) {
 
 function backupReasonLabel(reason) {
   const labels = currentLanguage() === "en-US"
-    ? { manual: "Manual", autosave: "Autosave", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection" }
-    : { manual: "手动", autosave: "自动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前" };
+    ? { manual: "Manual", autosave: "Autosave", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection", before_import: "Pre-import", exit: "On exit", imported: "Imported" }
+    : { manual: "手动", autosave: "自动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前", before_import: "导入前", exit: "退出", imported: "已导入" };
   return labels[reason] || reason;
 }
 
@@ -553,22 +553,54 @@ async function createManualBackup() {
   finally { button.disabled = false; }
 }
 
-function openBackupConfirmation(action, snapshotId) {
+function renderBackupPreview(preview) {
+  const totals = preview.totals || {};
+  const integrity = preview.integrity_ok
+    ? `<span class="backup-preview-ok">${escapeHtml(t("backups.previewIntegrityOk", {}, "校验通过"))}</span>`
+    : `<span class="backup-preview-bad">${escapeHtml(t("backups.previewIntegrityFailed", {}, "完整性校验失败，无法恢复"))}</span>`;
+  const projects = (preview.projects || []).map(project => `<li><strong>${escapeHtml(project.title || "—")}</strong><span>${escapeHtml(t("backups.previewProjectCounts", {
+    chapters: project.chapter_count ?? 0,
+    volumes: project.volume_count ?? 0,
+    maps: project.map_count ?? 0,
+    characters: (project.character_count ?? 0).toLocaleString(currentLanguage()),
+  }, `${project.chapter_count ?? 0} 章 · ${project.volume_count ?? 0} 卷 · ${project.map_count ?? 0} 张地图 · ${project.character_count ?? 0} 字`))}</span></li>`).join("");
+  const summary = t("backups.previewTotals", { projects: totals.project_count ?? 0, chapters: totals.chapter_count ?? 0 }, `共 ${totals.project_count ?? 0} 部作品 · ${totals.chapter_count ?? 0} 章`);
+  return `<div class="backup-preview-head">${integrity}<span>${escapeHtml(summary)}</span></div>${projects ? `<ul class="backup-preview-list">${projects}</ul>` : ""}`;
+}
+
+async function openBackupConfirmation(action, snapshotId) {
   const backup = state.backups.find(item => item.id === snapshotId);
   if (!backup) return;
   state.pendingBackupAction = { action, snapshotId };
   const restoring = action === "restore";
+  const damaged = state.backupInfo?.database?.ok === false;
   $("#backupConfirmEyebrow").textContent = restoring ? "SAFE RESTORE" : "DELETE BACKUP";
   $("#backupConfirmTitle").textContent = tr(restoring ? "确认恢复备份？" : "确认删除备份？");
   $("#backupConfirmIcon").textContent = restoring ? "↺" : "!";
   $("#backupConfirmSummary").textContent = `${backup.label || backupReasonLabel(backup.reason)} · ${formatBackupDate(backup.created_at)}`;
-  $("#backupConfirmDetails").textContent = tr(restoring
-    ? "恢复前会自动保存当前数据库的保护快照。恢复完成后，作品、章节和故事地图将回到所选时间点。"
-    : "只会删除这一份备份，不会影响当前作品数据。删除后无法找回该恢复点。");
+  $("#backupConfirmDetails").textContent = damaged && restoring
+    ? t("backups.restoreDamagedDetails", {}, "当前数据库已损坏。损坏的文件不会被删除，而是改名为 .corrupt 文件保留；随后数据回到所选时间点。")
+    : tr(restoring
+      ? "恢复前会自动保存当前数据库的保护快照。恢复完成后，作品、章节和故事地图将回到所选时间点。"
+      : "只会删除这一份备份，不会影响当前作品数据。删除后无法找回该恢复点。");
   const confirmButton = $("#confirmBackupActionButton");
   confirmButton.textContent = tr(restoring ? "确认安全恢复" : "确认删除");
   confirmButton.classList.toggle("danger-confirm-button", true);
+  confirmButton.disabled = restoring;
+  const previewBox = $("#backupPreview");
+  previewBox.hidden = !restoring;
+  previewBox.innerHTML = "";
+  if (restoring) previewBox.textContent = t("backups.previewLoading", {}, "正在读取备份内容…");
   $("#backupConfirmDialog").showModal();
+  if (!restoring) return;
+  try {
+    const preview = await api(`/api/backups/${encodeURIComponent(snapshotId)}/preview`);
+    if (state.pendingBackupAction?.snapshotId !== snapshotId) return;
+    previewBox.innerHTML = renderBackupPreview(preview);
+    confirmButton.disabled = !preview.restorable;
+  } catch (error) {
+    if (state.pendingBackupAction?.snapshotId === snapshotId) previewBox.textContent = error.message;
+  }
 }
 
 async function confirmBackupAction() {
@@ -578,12 +610,15 @@ async function confirmBackupAction() {
   button.disabled = true;
   try {
     if (pending.action === "restore") {
-      await flushPendingProjectEdits();
-      await api(`/api/backups/${pending.snapshotId}/restore`, { method: "POST", body: JSON.stringify({ confirm: true }) });
+      if (state.project) await flushPendingProjectEdits();
+      const result = await api(`/api/backups/${pending.snapshotId}/restore`, { method: "POST", body: JSON.stringify({ confirm: true }) });
       $("#backupConfirmDialog").close();
+      if ($("#recoveryDialog").open) $("#recoveryDialog").close();
       await connect();
-      await loadBackups();
-      toast(tr("已安全恢复，恢复前状态也已保存为保护快照"));
+      if ($("#backupDialog").open) await loadBackups();
+      toast(result?.quarantined_database
+        ? t("backups.restoredFromDamaged", {}, "已从备份恢复，损坏的数据库文件已改名保留")
+        : tr("已安全恢复，恢复前状态也已保存为保护快照"));
     } else {
       await api(`/api/backups/${pending.snapshotId}`, { method: "DELETE" });
       $("#backupConfirmDialog").close();
@@ -597,10 +632,103 @@ async function confirmBackupAction() {
 
 async function downloadBackup(snapshotId) {
   try {
-    const blob = await apiBlob(`/api/backups/${snapshotId}/download`);
-    downloadBlob(`leeroboer-backup-${snapshotId}.db`, blob);
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (invoke) {
+      const path = await invoke("choose_backup_save_path", { fileName: `leeroboer-backup-${snapshotId}.leeproj` });
+      if (!path) return;
+      const result = await api(`/api/backups/${encodeURIComponent(snapshotId)}/export`, {
+        method: "POST",
+        body: JSON.stringify({ path }),
+      });
+      toast(t("backups.exportedTo", { path: result.path }, `备份包已保存到：${result.path}`));
+      invoke("reveal_file", { path: result.path }).catch(() => {});
+      return;
+    }
+    const blob = await apiBlob(`/api/backups/${encodeURIComponent(snapshotId)}/package`);
+    downloadBlob(`leeroboer-backup-${snapshotId}.leeproj`, blob);
     toast(tr("备份下载已开始"));
   } catch (error) { toast(error.message); }
+}
+
+async function importBackupPackage(file) {
+  if (!file) return;
+  const button = $("#importBackupPackageButton");
+  button.disabled = true;
+  try {
+    await api(`/api/backups/import?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+    await loadBackups();
+    toast(t("backups.packageImported", {}, "备份包校验通过，已作为恢复点加入列表。请预览后再恢复。"));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    $("#backupPackageInput").value = "";
+  }
+}
+
+function renderRecoveryList() {
+  const backups = state.backups || [];
+  $("#recoveryList").innerHTML = backups.length
+    ? backups.map(item => {
+      const label = item.label || backupReasonLabel(item.reason);
+      return `<article class="backup-item" data-backup-id="${escapeHtml(item.id)}" data-corrupt="${!item.integrity_ok}">
+        <div class="backup-item-main"><div class="backup-item-heading"><span class="backup-reason" data-reason="${escapeHtml(item.reason)}">${escapeHtml(backupReasonLabel(item.reason))}</span><strong title="${escapeHtml(label)}">${escapeHtml(label)}</strong></div>
+        <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
+        <div class="backup-item-actions"><button class="backup-restore" data-backup-action="restore" type="button"${item.integrity_ok ? "" : " disabled"}>${escapeHtml(tr("恢复"))}</button></div>
+      </article>`;
+    }).join("")
+    : `<div class="backup-empty">${escapeHtml(t("recovery.noBackups", {}, "没有找到可用的备份。可以打开备份文件夹手动查看，或创建一个空数据库重新开始。"))}</div>`;
+}
+
+async function showRecoveryDialog(message) {
+  setSaveState(t("connection.failed", {}, "连接失败"), "error");
+  $("#projectTitle").textContent = t("recovery.title", {}, "数据库无法打开");
+  $("#recoveryError").textContent = message || "";
+  $("#openRecoveryFolderButton").hidden = !isDesktopRuntime();
+  resetRecoveryResetButton();
+  try {
+    const result = await api("/api/backups");
+    state.backupInfo = result;
+    state.backups = result.backups || [];
+  } catch (error) {
+    state.backups = [];
+    $("#recoveryError").textContent = error.message;
+  }
+  renderRecoveryList();
+  if (!$("#recoveryDialog").open) $("#recoveryDialog").showModal();
+}
+
+function resetRecoveryResetButton() {
+  const button = $("#recoveryResetButton");
+  clearTimeout(state.recoveryResetTimer);
+  button.dataset.armed = "false";
+  button.textContent = t("recovery.reset", {}, "创建空数据库重新开始");
+}
+
+async function resetDamagedDatabase() {
+  const button = $("#recoveryResetButton");
+  if (button.dataset.armed !== "true") {
+    button.dataset.armed = "true";
+    button.textContent = t("recovery.resetConfirm", {}, "再点一次确认：损坏文件会改名保留");
+    state.recoveryResetTimer = setTimeout(resetRecoveryResetButton, 6000);
+    return;
+  }
+  button.disabled = true;
+  try {
+    await api("/api/recovery/reset", { method: "POST", body: JSON.stringify({ confirm: true }) });
+    $("#recoveryDialog").close();
+    await connect();
+    toast(t("recovery.resetDone", {}, "已创建空数据库，损坏的文件已改名保留"));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    resetRecoveryResetButton();
+  }
 }
 
 async function openBackupFolder() {
@@ -1797,6 +1925,10 @@ async function connect() {
   try {
     const health = await api("/api/health");
     assertCompatibleApi(health);
+    if (health.database?.ok === false) {
+      await showRecoveryDialog(health.database.error);
+      return;
+    }
     state.projects = await api("/api/projects");
     if (!state.projects.length) {
       const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
@@ -5058,6 +5190,20 @@ function bindEvents() {
     if (action === "download") downloadBackup(item.dataset.backupId);
     else openBackupConfirmation(action, item.dataset.backupId);
   });
+  $("#importBackupPackageButton")?.addEventListener("click", () => $("#backupPackageInput").click());
+  $("#backupPackageInput")?.addEventListener("change", event => importBackupPackage(event.currentTarget.files?.[0]));
+  $("#recoveryDialog")?.addEventListener("cancel", event => event.preventDefault());
+  $("#recoveryList")?.addEventListener("click", event => {
+    const actionButton = event.target.closest("[data-backup-action]");
+    const item = event.target.closest("[data-backup-id]");
+    if (actionButton && item) openBackupConfirmation("restore", item.dataset.backupId);
+  });
+  $("#recoveryRetryButton")?.addEventListener("click", async () => {
+    $("#recoveryDialog").close();
+    await connect();
+  });
+  $("#openRecoveryFolderButton")?.addEventListener("click", openBackupFolder);
+  $("#recoveryResetButton")?.addEventListener("click", resetDamagedDatabase);
   $("#confirmBackupActionButton")?.addEventListener("click", confirmBackupAction);
   $("#backupConfirmDialog")?.addEventListener("close", () => {
     if ($("#backupConfirmDialog").returnValue === "cancel") state.pendingBackupAction = null;

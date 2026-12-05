@@ -48,7 +48,26 @@
       "desktopOnly": "只有桌面版可以修改备份位置",
       "locationChanged": "备份位置已修改，并迁移了 {{count}} 个文件",
       "refresh": "刷新",
-      "policy": "保护快照不受开关影响"
+      "policy": "保护快照不受开关影响",
+      "importPackage": "导入备份包",
+      "exportedTo": "备份包已保存到：{{path}}",
+      "packageImported": "备份包校验通过，已作为恢复点加入列表。请预览后再恢复。",
+      "previewLoading": "正在读取备份内容…",
+      "previewIntegrityOk": "校验通过",
+      "previewIntegrityFailed": "完整性校验失败，无法恢复",
+      "previewProjectCounts": "{{chapters}} 章 · {{volumes}} 卷 · {{maps}} 张地图 · {{characters}} 字",
+      "previewTotals": "共 {{projects}} 部作品 · {{chapters}} 章",
+      "restoreDamagedDetails": "当前数据库已损坏。损坏的文件不会被删除，而是改名为 .corrupt 文件保留；随后数据回到所选时间点。",
+      "restoredFromDamaged": "已从备份恢复，损坏的数据库文件已改名保留"
+    },
+    "recovery": {
+      "title": "数据库无法打开",
+      "hint": "你的写作数据库打不开，数据没有被删除。请选择一个备份恢复；损坏的文件会改名保留，不会被覆盖。",
+      "retry": "重试",
+      "reset": "创建空数据库重新开始",
+      "resetConfirm": "再点一次确认：损坏文件会改名保留",
+      "resetDone": "已创建空数据库，损坏的文件已改名保留",
+      "noBackups": "没有找到可用的备份。可以打开备份文件夹手动查看，或创建一个空数据库重新开始。"
     },
     "connection": {
       "connecting": "正在连接",
@@ -74,6 +93,16 @@
       "nodes": "{{count}} 个节点"
     },
     "errors": {
+      "DATABASE_UNAVAILABLE": "数据库无法打开，请先从备份恢复。",
+      "PACKAGE_NOT_ARCHIVE": "这不是有效的 .leeproj 备份包（无法作为压缩包读取）。",
+      "PACKAGE_MANIFEST_INVALID": "备份包的清单缺失或损坏。",
+      "PACKAGE_FORMAT_UNSUPPORTED": "这不是 leeroboer 备份包。",
+      "PACKAGE_VERSION_UNSUPPORTED": "备份包版本过新，请先升级 leeroboer。",
+      "PACKAGE_DATABASE_INVALID": "备份包内的数据库文件缺失或无效。",
+      "PACKAGE_CHECKSUM_MISMATCH": "备份包校验失败，文件可能已损坏或被改动。",
+      "PACKAGE_DATABASE_CORRUPT": "备份包内的数据库未通过完整性检查。",
+      "PACKAGE_NOT_LEEROBOER": "备份包内的数据库不是 leeroboer 数据。",
+      "PACKAGE_TOO_LARGE": "备份包过大，无法导入。",
       "AUTH_INVALID": "API Key 无效或缺失",
       "PROJECT_NOT_FOUND": "作品不存在",
       "MAP_NOT_FOUND": "故事地图不存在",

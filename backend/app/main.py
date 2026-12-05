@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
@@ -20,15 +21,22 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
+from . import leeproj
 from .backups import (
     backup_directory,
     create_snapshot,
     delete_snapshot,
     ensure_automatic_snapshots,
     get_backup_settings,
+    import_package_as_snapshot,
+    integrity_check,
     list_snapshots,
+    preview_snapshot,
     prune_snapshots,
+    quarantine_database,
     restore_snapshot,
     save_backup_settings,
     set_backup_directory,
@@ -56,6 +64,12 @@ AUTO_BACKUP_NEXT_RUN_AT = 0.0
 AUTO_BACKUP_RETRY_AT = 0.0
 AUTO_BACKUP_STOP_EVENT = threading.Event()
 AUTO_BACKUP_THREAD: Optional[threading.Thread] = None
+MAX_BACKUP_PACKAGE_BYTES = 1024 * 1024 * 1024
+# Set to not-ok at startup when the local database cannot be opened. While it is
+# not ok only the health, backup and recovery APIs answer, so the user can be
+# guided to a restore instead of seeing a crash.
+DATABASE_STATE: dict = {"ok": True, "error": None}
+RECOVERY_ALLOWED_PREFIXES = ("/api/health", "/api/backups", "/api/recovery")
 
 
 @contextmanager
@@ -231,6 +245,51 @@ def snapshot_before_destructive(label: str) -> None:
             LAST_DESTRUCTIVE_SNAPSHOT_AT = current
         except Exception as exception:
             raise HTTPException(status_code=500, detail=f"无法创建操作前保护快照：{exception}") from exception
+
+
+def snapshot_before_import(label: str) -> None:
+    """Always keep a recovery point before an import can add or overwrite content."""
+    if not desktop_backups_enabled():
+        return
+    try:
+        create_snapshot(DATABASE_PATH, DB_LOCK, reason="before_import", label=label)
+        prune_snapshots(DATABASE_PATH)
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"无法创建导入前保护快照：{exception}") from exception
+
+
+def snapshot_on_exit() -> Optional[dict]:
+    """Capture unsaved-to-snapshot changes when the desktop application closes."""
+    global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE
+    if not desktop_backups_enabled() or not DATABASE_STATE["ok"]:
+        return None
+    with BACKUP_TRIGGER_LOCK:
+        if not AUTO_BACKUP_DIRTY:
+            return None
+        captured_change_at = AUTO_BACKUP_LAST_CHANGE_AT
+        snapshot = create_snapshot(DATABASE_PATH, DB_LOCK, reason="exit", label="应用退出")
+        prune_snapshots(DATABASE_PATH)
+        if AUTO_BACKUP_LAST_CHANGE_AT <= captured_change_at:
+            AUTO_BACKUP_DIRTY = False
+            AUTO_BACKUP_DIRTY_SINCE = 0.0
+        return snapshot
+
+
+def mark_database_damaged(error: str) -> None:
+    DATABASE_STATE.update(ok=False, error=error)
+
+
+def refresh_database_state() -> bool:
+    """Check whether the local database can be opened; update DATABASE_STATE."""
+    try:
+        present = DATABASE_PATH.is_file() and DATABASE_PATH.stat().st_size > 0
+    except OSError:
+        present = False
+    if present and not integrity_check(DATABASE_PATH):
+        mark_database_damaged("SQLite 完整性检查未通过或文件无法打开")
+        return False
+    DATABASE_STATE.update(ok=True, error=None)
+    return True
 
 
 def serialize_node(row: sqlite3.Row) -> dict:
@@ -460,15 +519,23 @@ def init_db() -> None:
         connection.execute("UPDATE nodes SET note = '' WHERE trim(note) <> ''")
 
 
-async def authorize(authorization: Optional[str] = Header(default=None)) -> None:
-    if not API_KEY:
-        return None
-    expected = f"Bearer {API_KEY}"
-    if not authorization or not secrets.compare_digest(authorization, expected):
+async def authorize(request: Request, authorization: Optional[str] = Header(default=None)) -> None:
+    if API_KEY:
+        expected = f"Bearer {API_KEY}"
+        if not authorization or not secrets.compare_digest(authorization, expected):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="API Key 无效或缺失",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    if not DATABASE_STATE["ok"] and not request.url.path.startswith(RECOVERY_ALLOWED_PREFIXES):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="API Key 无效或缺失",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "DATABASE_UNAVAILABLE",
+                "message": "本地数据库无法打开，请先从备份恢复",
+                "params": {},
+            },
         )
     return None
 
@@ -841,7 +908,14 @@ async def coded_validation_exception_handler(_request: Request, exception: Reque
 @app.on_event("startup")
 def startup() -> None:
     global BACKUP_STARTUP_ERROR
-    init_db()
+    if not refresh_database_state():
+        # Recovery mode: leave the damaged file untouched and create no snapshots.
+        return
+    try:
+        init_db()
+    except sqlite3.DatabaseError as exception:
+        mark_database_damaged(str(exception))
+        return
     if desktop_backups_enabled():
         try:
             ensure_automatic_snapshots(DATABASE_PATH, DB_LOCK)
@@ -864,7 +938,12 @@ def shutdown() -> None:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "lee-fiction-api", "version": "0.20.0"}
+    return {
+        "ok": True,
+        "service": "lee-fiction-api",
+        "version": "0.20.0",
+        "database": {"ok": DATABASE_STATE["ok"], "error": DATABASE_STATE["error"]},
+    }
 
 
 @app.get("/api/backups", dependencies=[Depends(authorize)])
@@ -883,6 +962,7 @@ def get_backups():
         "automatic": bool(preferences["automatic_enabled"]),
         "on_change_backup": bool(preferences["on_change_enabled"]),
         "desktop": desktop_backups_enabled(),
+        "database": {"ok": DATABASE_STATE["ok"], "error": DATABASE_STATE["error"]},
         "warning": warning,
         "pending_changes": AUTO_BACKUP_DIRTY,
         "automatic_policy": {
@@ -962,6 +1042,109 @@ def make_backup(payload: BackupCreate):
         raise HTTPException(status_code=500, detail=f"创建备份失败：{exception}") from exception
 
 
+@app.post("/api/backups/exit", dependencies=[Depends(authorize)])
+def backup_on_exit():
+    """Called by the desktop shell just before it closes the local service."""
+    try:
+        snapshot = snapshot_on_exit()
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"退出快照失败：{exception}") from exception
+    return {"created": snapshot is not None, "snapshot": snapshot}
+
+
+@app.post("/api/backups/import", status_code=201, dependencies=[Depends(authorize)])
+async def import_backup_package(request: Request, name: str = ""):
+    """Add a .leeproj package to the local backups; it never replaces live data."""
+    too_large = {"code": "PACKAGE_TOO_LARGE", "message": "备份包过大", "params": {}}
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_BACKUP_PACKAGE_BYTES:
+        raise HTTPException(status_code=413, detail=too_large)
+    handle, temporary_name = tempfile.mkstemp(suffix=".leeproj")
+    temporary_path = Path(temporary_name)
+    try:
+        total = 0
+        with os.fdopen(handle, "wb") as target:
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_BACKUP_PACKAGE_BYTES:
+                    raise HTTPException(status_code=413, detail=too_large)
+                target.write(chunk)
+        label = f"导入：{Path(name).name}" if name.strip() else ""
+        try:
+            snapshot = await run_in_threadpool(
+                import_package_as_snapshot, DATABASE_PATH, DB_LOCK, temporary_path, label=label
+            )
+        except leeproj.PackageError as error:
+            raise HTTPException(status_code=400, detail={
+                "code": error.code, "message": error.message, "params": error.params,
+            }) from error
+        prune_snapshots(DATABASE_PATH)
+        return snapshot
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.get("/api/backups/{snapshot_id}/preview", dependencies=[Depends(authorize)])
+def preview_backup(snapshot_id: str):
+    try:
+        return preview_snapshot(DATABASE_PATH, snapshot_id)
+    except (FileNotFoundError, ValueError) as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+
+
+@app.get("/api/backups/{snapshot_id}/package", dependencies=[Depends(authorize)])
+def download_backup_package(snapshot_id: str):
+    try:
+        path = snapshot_file(DATABASE_PATH, snapshot_id)
+    except (FileNotFoundError, ValueError) as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+    metadata = next((item for item in list_snapshots(DATABASE_PATH) if item["id"] == snapshot_id), None)
+    if not metadata or not metadata["integrity_ok"]:
+        raise HTTPException(status_code=400, detail="所选备份已损坏，无法导出")
+    handle, temporary_name = tempfile.mkstemp(suffix=".leeproj")
+    os.close(handle)
+    temporary_path = Path(temporary_name)
+    try:
+        leeproj.build_package(path, metadata, temporary_path, api_version="0.20.0")
+    except Exception as exception:
+        temporary_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"导出备份包失败：{exception}") from exception
+    return FileResponse(
+        path=str(temporary_path),
+        media_type="application/zip",
+        filename=f"leeroboer-backup-{snapshot_id}.leeproj",
+        background=BackgroundTask(lambda: temporary_path.unlink(missing_ok=True)),
+    )
+
+
+class BackupExport(BaseModel):
+    path: str
+
+
+@app.post("/api/backups/{snapshot_id}/export", dependencies=[Depends(authorize)])
+def export_backup_package(snapshot_id: str, payload: BackupExport):
+    if not desktop_backups_enabled():
+        raise HTTPException(status_code=400, detail="只有桌面版可以直接导出到本地文件")
+    target = Path(payload.path)
+    if target.suffix.lower() != ".leeproj" or not target.is_absolute() or not target.parent.is_dir():
+        raise HTTPException(status_code=400, detail="导出路径无效")
+    try:
+        path = snapshot_file(DATABASE_PATH, snapshot_id)
+    except (FileNotFoundError, ValueError) as exception:
+        raise HTTPException(status_code=404, detail=str(exception)) from exception
+    metadata = next((item for item in list_snapshots(DATABASE_PATH) if item["id"] == snapshot_id), None)
+    if not metadata or not metadata["integrity_ok"]:
+        raise HTTPException(status_code=400, detail="所选备份已损坏，无法导出")
+    partial = target.with_name(target.name + ".part")
+    try:
+        leeproj.build_package(path, metadata, partial, api_version="0.20.0")
+        os.replace(partial, target)
+    except Exception as exception:
+        partial.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"导出备份包失败：{exception}") from exception
+    return {"path": str(target), "size_bytes": target.stat().st_size}
+
+
 @app.get("/api/backups/{snapshot_id}/download", dependencies=[Depends(authorize)])
 def download_backup(snapshot_id: str):
     try:
@@ -980,19 +1163,42 @@ def recover_backup(snapshot_id: str, payload: BackupRestore):
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="恢复操作需要明确确认")
     try:
-        restored, protection = restore_snapshot(
+        damaged = not DATABASE_STATE["ok"]
+        restored, protection, quarantined = restore_snapshot(
             DATABASE_PATH,
             DB_LOCK,
             snapshot_id,
             initialize=init_db,
+            current_is_damaged=damaged,
         )
-        return {"restored": restored, "protection_backup": protection}
+        if damaged:
+            DATABASE_STATE.update(ok=True, error=None)
+            start_automatic_backup_worker()
+        return {"restored": restored, "protection_backup": protection, "quarantined_database": quarantined}
     except FileNotFoundError as exception:
         raise HTTPException(status_code=404, detail=str(exception)) from exception
     except ValueError as exception:
         raise HTTPException(status_code=400, detail=str(exception)) from exception
     except Exception as exception:
         raise HTTPException(status_code=500, detail=f"恢复备份失败：{exception}") from exception
+
+
+@app.post("/api/recovery/reset", dependencies=[Depends(authorize)])
+def reset_damaged_database(payload: BackupRestore):
+    """Start with an empty database after setting the damaged one aside (never deleted)."""
+    if DATABASE_STATE["ok"]:
+        raise HTTPException(status_code=400, detail="当前数据库正常，无需重置")
+    if not payload.confirm:
+        raise HTTPException(status_code=400, detail="重置操作需要明确确认")
+    try:
+        with DB_LOCK:
+            quarantined = quarantine_database(DATABASE_PATH) if DATABASE_PATH.exists() else None
+            init_db()
+            DATABASE_STATE.update(ok=True, error=None)
+        start_automatic_backup_worker()
+        return {"quarantined_database": str(quarantined) if quarantined else None}
+    except Exception as exception:
+        raise HTTPException(status_code=500, detail=f"重置数据库失败：{exception}") from exception
 
 
 @app.delete("/api/backups/{snapshot_id}", status_code=204, dependencies=[Depends(authorize)])
@@ -1201,6 +1407,7 @@ def import_project_package(payload: ProjectPackage):
     node_ids = {item.key: new_id("node") for item in payload.nodes}
     edge_ids = {item.key: new_id("edge") for item in payload.edges}
     note_ids = {item.key: new_id("note") for item in payload.notes}
+    snapshot_before_import("导入完整作品包前")
     timestamp = now()
 
     with db() as connection:
@@ -1389,6 +1596,7 @@ def import_story_map_package(project_id: str, payload: StoryMapPackage):
             raise HTTPException(status_code=400, detail="地图数据包中包含重复连线")
         edge_pairs.add(edge_pair)
 
+    snapshot_before_import("导入故事地图前")
     timestamp = now()
     map_id = new_id("map")
     node_ids = {node.key: new_id("node") for node in payload.nodes}
@@ -1498,6 +1706,7 @@ def replace_story_map_with_package(project_id: str, map_id: str, payload: StoryM
             raise HTTPException(status_code=400, detail="地图数据包中包含重复连线")
         edge_pairs.add(edge_pair)
 
+    snapshot_before_import("替换故事地图前")
     with db() as connection:
         project = connection.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not project:
@@ -1776,6 +1985,7 @@ def import_text_chapters(project_id: str, payload: TextChapterImport):
     total_characters = sum(len(item.content) for item in payload.files)
     if total_characters > 10_000_000:
         raise HTTPException(status_code=413, detail="TXT 文件总内容过大，请分批导入（总计不超过 1000 万字）")
+    snapshot_before_import("导入 TXT 章节前")
     timestamp = now()
     imported = []
     with db() as connection:
@@ -1874,6 +2084,7 @@ def import_markdown_chapters(project_id: str, payload: MarkdownChapterImport):
         target_ids = [item.target_chapter_id for item in payload.files]
         if any(not chapter_id for chapter_id in target_ids) or len(set(target_ids)) != len(target_ids):
             raise HTTPException(status_code=400, detail="替换模式下，每个 Markdown 文件必须指定不同的目标章节")
+    snapshot_before_import("导入 Markdown 章节前")
     timestamp = now()
     imported = []
     with db() as connection:

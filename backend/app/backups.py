@@ -21,11 +21,12 @@ from uuid import uuid4
 
 RETENTION_LIMITS = {
     "operational": 10,
+    "exit": 5,
     "autosave": 20,
     "daily": 7,
     "weekly": 4,
 }
-OPERATIONAL_REASONS = {"startup", "before_destructive"}
+OPERATIONAL_REASONS = {"startup", "before_destructive", "before_import"}
 BACKUP_SETTINGS_FILE = "backup-settings.json"
 
 
@@ -291,6 +292,7 @@ def prune_snapshots(database_path: Path) -> list[str]:
     snapshots = list_snapshots(database_path)
     groups = {
         "operational": [item for item in snapshots if item["reason"] in OPERATIONAL_REASONS],
+        "exit": [item for item in snapshots if item["reason"] == "exit"],
         "autosave": [item for item in snapshots if item["reason"] == "autosave"],
         "daily": [item for item in snapshots if item["reason"] == "daily"],
         "weekly": [item for item in snapshots if item["reason"] == "weekly"],
@@ -331,33 +333,187 @@ def ensure_automatic_snapshots(database_path: Path, lock: RLock) -> list[dict]:
     return created
 
 
+def describe_database(path: Path, *, project_limit: int = 200) -> dict:
+    """Summarise projects and totals in a SQLite database without modifying it."""
+    connection = sqlite3.connect(str(path), timeout=10)
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        existing = {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        }
+        totals = {
+            "project_count": 0, "volume_count": 0, "chapter_count": 0,
+            "map_count": 0, "character_count": 0,
+        }
+        for table, key in (("projects", "project_count"), ("volumes", "volume_count"),
+                           ("chapters", "chapter_count"), ("story_maps", "map_count")):
+            if table in existing:
+                totals[key] = int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        if "chapters" in existing:
+            totals["character_count"] = int(
+                connection.execute("SELECT COALESCE(SUM(LENGTH(content)), 0) FROM chapters").fetchone()[0]
+            )
+        projects: list[dict] = []
+        if "projects" in existing:
+            rows = connection.execute(
+                "SELECT id, title, updated_at FROM projects ORDER BY updated_at DESC, title LIMIT ?",
+                (project_limit,),
+            ).fetchall()
+            for project_id, title, updated_at in rows:
+                entry = {"title": title, "updated_at": updated_at}
+                for table, key in (("volumes", "volume_count"), ("chapters", "chapter_count"),
+                                   ("story_maps", "map_count")):
+                    entry[key] = int(connection.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE project_id = ?", (project_id,)
+                    ).fetchone()[0]) if table in existing else 0
+                entry["character_count"] = int(connection.execute(
+                    "SELECT COALESCE(SUM(LENGTH(content)), 0) FROM chapters WHERE project_id = ?", (project_id,)
+                ).fetchone()[0]) if "chapters" in existing else 0
+                projects.append(entry)
+        return {"projects": projects, "totals": totals, "tables": sorted(existing)}
+    finally:
+        connection.close()
+
+
+def preview_snapshot(database_path: Path, snapshot_id: str) -> dict:
+    """Describe a snapshot (projects, chapter counts, integrity) before restoring it."""
+    path = snapshot_file(database_path, snapshot_id)
+    metadata = _metadata_for(path)
+    if not metadata:
+        raise FileNotFoundError("备份不存在")
+    result = {
+        "snapshot": metadata,
+        "integrity_ok": bool(metadata["integrity_ok"]),
+        "restorable": False,
+        "projects": [],
+        "totals": {
+            "project_count": 0, "volume_count": 0, "chapter_count": 0,
+            "map_count": 0, "character_count": 0,
+        },
+    }
+    if not result["integrity_ok"]:
+        return result
+    try:
+        description = describe_database(path)
+    except sqlite3.DatabaseError:
+        result["integrity_ok"] = False
+        return result
+    result.update(projects=description["projects"], totals=description["totals"])
+    result["restorable"] = "projects" in description["tables"] and "chapters" in description["tables"]
+    return result
+
+
+def quarantine_database(database_path: Path) -> Path:
+    """Move a damaged database (and SQLite side files) aside without deleting it."""
+    database_path = Path(database_path)
+    stamp = _utc_now().strftime("%Y%m%dT%H%M%SZ")
+    target = database_path.with_name(f"{database_path.stem}.corrupt-{stamp}{database_path.suffix}")
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = database_path.with_name(f"{database_path.stem}.corrupt-{stamp}-{counter}{database_path.suffix}")
+    os.replace(database_path, target)
+    for suffix in ("-wal", "-shm", "-journal"):
+        side_file = Path(f"{database_path}{suffix}")
+        if side_file.exists():
+            os.replace(side_file, Path(f"{target}{suffix}"))
+    return target
+
+
+def import_package_as_snapshot(
+    database_path: Path,
+    lock: RLock,
+    package_path: Path,
+    *,
+    label: str = "",
+) -> dict:
+    """Validate a .leeproj package and store its database as an importable snapshot.
+
+    The live database is never touched; the user restores the imported snapshot
+    through the normal preview-and-confirm flow.
+    """
+    from . import leeproj
+
+    database_path = Path(database_path)
+    created = _utc_now()
+    snapshot_id = f"{created.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid4().hex[:8]}"
+    with lock:
+        directory = backup_directory(database_path)
+        directory.mkdir(parents=True, exist_ok=True)
+        snapshot_path, metadata_path = _paths(directory, snapshot_id)
+        temporary_path = snapshot_path.with_suffix(".db.tmp")
+        try:
+            manifest = leeproj.read_package(Path(package_path), temporary_path)
+            if not integrity_check(temporary_path):
+                raise leeproj.PackageError("PACKAGE_DATABASE_CORRUPT", "备份包中的数据库未通过完整性检查")
+            try:
+                description = describe_database(temporary_path, project_limit=0)
+            except sqlite3.DatabaseError as error:
+                raise leeproj.PackageError("PACKAGE_DATABASE_CORRUPT", "备份包中的数据库无法读取") from error
+            if "projects" not in description["tables"] or "chapters" not in description["tables"]:
+                raise leeproj.PackageError("PACKAGE_NOT_LEEROBOER", "备份包不包含 leeroboer 作品数据")
+            os.replace(temporary_path, snapshot_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+    source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
+    stat = snapshot_path.stat()
+    metadata = {
+        "id": snapshot_id,
+        "created_at": created.isoformat(),
+        "reason": "imported",
+        "label": (label.strip() or "导入的备份包")[:120],
+        "source_created_at": str(source.get("created_at") or manifest.get("created_at") or ""),
+        "size_bytes": stat.st_size,
+        "verified_size": stat.st_size,
+        "verified_mtime_ns": stat.st_mtime_ns,
+        "integrity_ok": True,
+        **_database_counts(snapshot_path),
+    }
+    _write_metadata(metadata_path, metadata)
+    return metadata
+
+
 def restore_snapshot(
     database_path: Path,
     lock: RLock,
     snapshot_id: str,
     *,
     initialize: Callable[[], None],
-) -> tuple[dict, dict]:
+    current_is_damaged: bool = False,
+) -> tuple[dict, dict | None, str | None]:
+    """Replace the live database with a verified snapshot.
+
+    Returns (restored snapshot, protection snapshot, quarantined database path).
+    A healthy database is protected with a snapshot first; a damaged one cannot be
+    snapshotted, so it is moved aside (never deleted) instead.
+    """
     database_path = Path(database_path)
     selected_path = snapshot_file(database_path, snapshot_id)
     selected_metadata = _metadata_for(selected_path)
     if not selected_metadata or not selected_metadata["integrity_ok"]:
         raise ValueError("所选备份已损坏，无法恢复")
 
-    protection = create_snapshot(
-        database_path,
-        lock,
-        reason="before_restore",
-        label=f"恢复 {selected_metadata['created_at']} 前的保护快照",
-    )
+    protection = None
+    if not current_is_damaged:
+        protection = create_snapshot(
+            database_path,
+            lock,
+            reason="before_restore",
+            label=f"恢复 {selected_metadata['created_at']} 前的保护快照",
+        )
     temporary_path = database_path.with_suffix(".restore.tmp")
+    quarantined: Path | None = None
     with lock:
         shutil.copy2(selected_path, temporary_path)
         if not integrity_check(temporary_path):
             temporary_path.unlink(missing_ok=True)
             raise ValueError("所选备份已损坏，无法恢复")
+        if current_is_damaged and database_path.exists():
+            quarantined = quarantine_database(database_path)
         for suffix in ("-wal", "-shm", "-journal"):
             Path(f"{database_path}{suffix}").unlink(missing_ok=True)
         os.replace(temporary_path, database_path)
         initialize()
-    return selected_metadata, protection
+    return selected_metadata, protection, str(quarantined) if quarantined else None

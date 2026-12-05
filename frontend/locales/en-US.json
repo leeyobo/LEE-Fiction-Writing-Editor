@@ -48,7 +48,26 @@
       "desktopOnly": "Only the desktop app can change the backup location.",
       "locationChanged": "Backup location changed; {{count}} files migrated.",
       "refresh": "Refresh",
-      "policy": "Protected recovery points are unaffected by these switches."
+      "policy": "Protected recovery points are unaffected by these switches.",
+      "importPackage": "Import Backup Package",
+      "exportedTo": "Backup package saved to: {{path}}",
+      "packageImported": "The package passed verification and was added as a recovery point. Preview it before restoring.",
+      "previewLoading": "Reading backup contents…",
+      "previewIntegrityOk": "Integrity check passed",
+      "previewIntegrityFailed": "Integrity check failed; this backup cannot be restored",
+      "previewProjectCounts": "{{chapters}} chapters · {{volumes}} volumes · {{maps}} maps · {{characters}} characters",
+      "previewTotals": "{{projects}} projects · {{chapters}} chapters",
+      "restoreDamagedDetails": "The current database is damaged. It will not be deleted; it is renamed to a .corrupt file and kept. Your data then returns to the selected point in time.",
+      "restoredFromDamaged": "Restored from backup. The damaged database file was renamed and kept."
+    },
+    "recovery": {
+      "title": "The database cannot be opened",
+      "hint": "Your writing database could not be opened. Nothing was deleted. Pick a backup to restore; the damaged file is renamed and kept, never overwritten.",
+      "retry": "Retry",
+      "reset": "Start with an empty database",
+      "resetConfirm": "Click again to confirm: the damaged file is renamed and kept",
+      "resetDone": "An empty database was created; the damaged file was renamed and kept.",
+      "noBackups": "No usable backups were found. Open the backup folder to look manually, or start with an empty database."
     },
     "connection": {
       "connecting": "Connecting",
@@ -74,6 +93,16 @@
       "nodes": "{{count}} nodes"
     },
     "errors": {
+      "DATABASE_UNAVAILABLE": "The database cannot be opened. Restore from a backup first.",
+      "PACKAGE_NOT_ARCHIVE": "This is not a valid .leeproj package (it cannot be read as an archive).",
+      "PACKAGE_MANIFEST_INVALID": "The package manifest is missing or damaged.",
+      "PACKAGE_FORMAT_UNSUPPORTED": "This is not a leeroboer backup package.",
+      "PACKAGE_VERSION_UNSUPPORTED": "The package version is newer than this app supports. Please update leeroboer.",
+      "PACKAGE_DATABASE_INVALID": "The database inside the package is missing or invalid.",
+      "PACKAGE_CHECKSUM_MISMATCH": "Package verification failed; the file may be damaged or modified.",
+      "PACKAGE_DATABASE_CORRUPT": "The database inside the package failed its integrity check.",
+      "PACKAGE_NOT_LEEROBOER": "The database inside the package is not leeroboer data.",
+      "PACKAGE_TOO_LARGE": "The package is too large to import.",
       "AUTH_INVALID": "The API key is missing or invalid.",
       "PROJECT_NOT_FOUND": "Project not found.",
       "MAP_NOT_FOUND": "Story map not found.",

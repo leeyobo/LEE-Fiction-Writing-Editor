@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -30,6 +31,7 @@ class ApiFlowTest(unittest.TestCase):
         main.AUTO_BACKUP_LAST_CREATED_AT = 0.0
         main.AUTO_BACKUP_NEXT_RUN_AT = 0.0
         main.AUTO_BACKUP_RETRY_AT = 0.0
+        main.DATABASE_STATE.update(ok=True, error=None)
         main.init_db()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
@@ -325,6 +327,214 @@ class ApiFlowTest(unittest.TestCase):
                 sum(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)),
                 autosaves_before,
             )
+
+    def test_imports_keep_a_before_import_recovery_point(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            project = self.client.post(
+                "/api/projects", json={"title": "Import safe", "description": ""}
+            ).json()
+            volume = project["volumes"][0]
+
+            def import_snapshots():
+                return [
+                    item for item in main.list_snapshots(main.DATABASE_PATH)
+                    if item["reason"] == "before_import"
+                ]
+
+            self.assertEqual(import_snapshots(), [])
+            text = self.client.post(
+                f"/api/projects/{project['id']}/chapters/import-text",
+                json={"volume_id": volume["id"], "files": [{"title": "A", "content": "x"}]},
+            )
+            self.assertEqual(text.status_code, 201)
+            self.assertEqual(len(import_snapshots()), 1)
+            markdown = self.client.post(
+                f"/api/projects/{project['id']}/chapters/import-markdown",
+                json={"volume_id": volume["id"], "mode": "new", "files": [{"title": "B", "content": "# B"}]},
+            )
+            self.assertEqual(markdown.status_code, 201)
+            package = self.client.get(f"/api/projects/{project['id']}/package").json()
+            cloned = self.client.post("/api/projects/import", json=package)
+            self.assertEqual(cloned.status_code, 201)
+            snapshots = import_snapshots()
+            self.assertEqual(len(snapshots), 3)
+            self.assertTrue(all(item["integrity_ok"] for item in snapshots))
+            # The oldest recovery point was taken before the first imported chapter existed.
+            self.assertEqual(snapshots[-1]["chapter_count"], len(project["chapters"]))
+
+    def test_exit_snapshot_is_created_only_when_changes_are_pending(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "on_change_enabled": False, "interval_minutes": 5},
+            )
+            quiet = self.client.post("/api/backups/exit")
+            self.assertEqual(quiet.status_code, 200)
+            self.assertFalse(quiet.json()["created"])
+
+            self.client.post("/api/projects", json={"title": "Exit snapshot", "description": ""})
+            self.assertTrue(main.AUTO_BACKUP_DIRTY)
+            closed = self.client.post("/api/backups/exit").json()
+            self.assertTrue(closed["created"])
+            self.assertEqual(closed["snapshot"]["reason"], "exit")
+            self.assertFalse(main.AUTO_BACKUP_DIRTY)
+            self.assertFalse(self.client.post("/api/backups/exit").json()["created"])
+
+    def test_restore_preview_lists_projects_and_reports_integrity(self):
+        project = self.client.post(
+            "/api/projects", json={"title": "预览作品", "description": ""}
+        ).json()
+        self.client.patch(
+            f"/api/chapters/{project['chapters'][0]['id']}", json={"content": "你好世界"}
+        )
+        snapshot = self.client.post("/api/backups", json={"label": "preview"}).json()
+
+        preview = self.client.get(f"/api/backups/{snapshot['id']}/preview")
+        self.assertEqual(preview.status_code, 200)
+        body = preview.json()
+        self.assertTrue(body["integrity_ok"])
+        self.assertTrue(body["restorable"])
+        self.assertEqual(body["totals"]["project_count"], 1)
+        self.assertEqual(body["totals"]["character_count"], 4)
+        self.assertEqual(body["projects"][0]["title"], "预览作品")
+        self.assertEqual(body["projects"][0]["chapter_count"], len(project["chapters"]))
+        self.assertEqual(self.client.get("/api/backups/missing-id/preview").status_code, 404)
+
+        path = main.backup_directory(main.DATABASE_PATH) / f"{snapshot['id']}.db"
+        path.write_bytes(b"not a sqlite database")
+        damaged = self.client.get(f"/api/backups/{snapshot['id']}/preview").json()
+        self.assertFalse(damaged["integrity_ok"])
+        self.assertFalse(damaged["restorable"])
+        self.assertEqual(damaged["projects"], [])
+
+    def test_leeproj_package_export_validation_and_import(self):
+        project = self.client.post(
+            "/api/projects", json={"title": "备份包作品", "description": ""}
+        ).json()
+        chapter_id = project["chapters"][0]["id"]
+        self.client.patch(f"/api/chapters/{chapter_id}", json={"content": "备份包中的正文"})
+        snapshot = self.client.post("/api/backups", json={"label": "package"}).json()
+
+        exported = self.client.get(f"/api/backups/{snapshot['id']}/package")
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn(".leeproj", exported.headers["content-disposition"])
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            self.assertEqual(set(archive.namelist()), {"manifest.json", "database.sqlite"})
+            manifest = json.loads(archive.read("manifest.json"))
+            database_bytes = archive.read("database.sqlite")
+        self.assertEqual(manifest["format"], "leeproj")
+        self.assertEqual(manifest["format_version"], 1)
+        self.assertEqual(manifest["database"]["sha256"], hashlib.sha256(database_bytes).hexdigest())
+        self.assertEqual(manifest["database"]["size_bytes"], len(database_bytes))
+        self.assertEqual(manifest["contents"]["projects"][0]["title"], "备份包作品")
+        self.assertEqual(manifest["source"]["snapshot_id"], snapshot["id"])
+
+        def upload(content: bytes):
+            return self.client.post(
+                "/api/backups/import?name=restore-me.leeproj",
+                content=content,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+
+        def rebuilt(*, manifest_changes=None, database_edit=None):
+            changed = json.loads(json.dumps(manifest))
+            if manifest_changes:
+                changed.update(manifest_changes)
+            data = bytearray(database_bytes)
+            if database_edit:
+                database_edit(data)
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as target:
+                target.writestr("manifest.json", json.dumps(changed))
+                target.writestr("database.sqlite", bytes(data))
+            return buffer.getvalue()
+
+        def flip_last_byte(data):
+            data[-1] ^= 0xFF
+
+        expected_failures = [
+            (b"this is not a zip file", "PACKAGE_NOT_ARCHIVE"),
+            (rebuilt(database_edit=flip_last_byte), "PACKAGE_CHECKSUM_MISMATCH"),
+            (rebuilt(manifest_changes={"format": "other"}), "PACKAGE_FORMAT_UNSUPPORTED"),
+            (rebuilt(manifest_changes={"format_version": 2}), "PACKAGE_VERSION_UNSUPPORTED"),
+            (rebuilt(manifest_changes={"database": {"path": "../escape.sqlite", "size_bytes": 1, "sha256": "0"}}),
+             "PACKAGE_MANIFEST_INVALID"),
+        ]
+        for content, code in expected_failures:
+            response = upload(content)
+            self.assertEqual(response.status_code, 400, code)
+            self.assertEqual(response.json()["detail"]["code"], code)
+        self.assertEqual(
+            [item for item in main.list_snapshots(main.DATABASE_PATH) if item["reason"] == "imported"], []
+        )
+
+        imported = upload(exported.content)
+        self.assertEqual(imported.status_code, 201, imported.text)
+        imported_snapshot = imported.json()
+        self.assertEqual(imported_snapshot["reason"], "imported")
+        self.assertIn("restore-me.leeproj", imported_snapshot["label"])
+        self.assertTrue(imported_snapshot["integrity_ok"])
+        self.assertEqual(imported_snapshot["project_count"], 1)
+        self.assertEqual(
+            [item["id"] for item in self.client.get("/api/backups").json()["backups"]].count(imported_snapshot["id"]), 1
+        )
+
+        self.client.patch(f"/api/chapters/{chapter_id}", json={"content": "后来被改坏的正文"})
+        restored = self.client.post(
+            f"/api/backups/{imported_snapshot['id']}/restore", json={"confirm": True}
+        )
+        self.assertEqual(restored.status_code, 200)
+        recovered = self.client.get(f"/api/projects/{project['id']}").json()
+        self.assertEqual(recovered["chapters"][0]["content"], "备份包中的正文")
+
+    def test_damaged_database_enters_recovery_mode_and_restores_from_backup(self):
+        project = self.client.post(
+            "/api/projects", json={"title": "Recovered novel", "description": ""}
+        ).json()
+        chapter_id = project["chapters"][0]["id"]
+        self.client.patch(f"/api/chapters/{chapter_id}", json={"content": "important text"})
+        snapshot = self.client.post("/api/backups", json={"label": "good"}).json()
+
+        damaged_bytes = b"this is not a sqlite database" * 100
+        main.DATABASE_PATH.write_bytes(damaged_bytes)
+        main.startup()  # must not raise even though the database cannot be opened
+        self.assertFalse(main.DATABASE_STATE["ok"])
+
+        health = self.client.get("/api/health").json()
+        self.assertTrue(health["ok"])
+        self.assertFalse(health["database"]["ok"])
+        blocked = self.client.get("/api/projects")
+        self.assertEqual(blocked.status_code, 503)
+        self.assertEqual(blocked.json()["detail"]["code"], "DATABASE_UNAVAILABLE")
+        listed = self.client.get("/api/backups").json()
+        self.assertFalse(listed["database"]["ok"])
+        self.assertIn(snapshot["id"], [item["id"] for item in listed["backups"]])
+        self.assertTrue(self.client.get(f"/api/backups/{snapshot['id']}/preview").json()["integrity_ok"])
+
+        restored = self.client.post(f"/api/backups/{snapshot['id']}/restore", json={"confirm": True})
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertIsNone(restored.json()["protection_backup"])
+        quarantined = Path(restored.json()["quarantined_database"])
+        self.assertIn(".corrupt-", quarantined.name)
+        self.assertEqual(quarantined.read_bytes(), damaged_bytes)
+        self.assertTrue(main.DATABASE_STATE["ok"])
+        recovered = self.client.get(f"/api/projects/{project['id']}")
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual(recovered.json()["chapters"][0]["content"], "important text")
+
+    def test_damaged_database_can_be_reset_without_deleting_the_damaged_file(self):
+        healthy_reset = self.client.post("/api/recovery/reset", json={"confirm": True})
+        self.assertEqual(healthy_reset.status_code, 400)
+
+        damaged_bytes = b"garbage" * 512
+        main.DATABASE_PATH.write_bytes(damaged_bytes)
+        self.assertFalse(main.refresh_database_state())
+        self.assertEqual(self.client.post("/api/recovery/reset", json={"confirm": False}).status_code, 400)
+        reset = self.client.post("/api/recovery/reset", json={"confirm": True})
+        self.assertEqual(reset.status_code, 200, reset.text)
+        self.assertEqual(Path(reset.json()["quarantined_database"]).read_bytes(), damaged_bytes)
+        self.assertTrue(main.DATABASE_STATE["ok"])
+        self.assertEqual(self.client.get("/api/projects").json(), [])
 
     def test_desktop_backup_location_can_change_and_existing_files_are_migrated(self):
         with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):

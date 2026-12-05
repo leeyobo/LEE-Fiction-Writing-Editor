@@ -99,6 +99,20 @@ API 0.16.0 支持从当前作品的地图清单选择地图导出：单张导出
 ### 完整作品包
 API 0.16.0 支持将当前作品导出为 `.leeproj`（JSON，`format: lee-project`，版本 1），并将其导入为一部新作品。项目包包含作品说明、故事卷、章节正文、故事地图、节点、连线和便签；导入会为全部实体生成新 ID，并重建卷-章节、地图-节点、节点-连线和节点-便签关系，不覆盖当前作品。后端验证所有内部引用、重复标识、图形连线范围和内容总量后，再于单一数据库事务中创建，校验或写入失败不会留下半成品作品。项目包文件最大 100 MB。
 
+### 标准备份包 `.leeproj`（整库备份）
+整库备份包是 ZIP 文件，扩展名同为 `.leeproj`，与上面的单作品 JSON 作品包用内容区分（备份包是 ZIP 且清单 `format` 为 `leeproj`；作品包是 JSON 且 `format` 为 `lee-project`）。内容：
+
+- `manifest.json`：`format`（`leeproj`）、`format_version`（1）、`application{name, api_version}`、`created_at`、`source{snapshot_id, created_at, reason, label}`、`database{path: "database.sqlite", engine: "sqlite", size_bytes, sha256}`、`contents{totals, projects[]}`（作品名与章节/卷/地图/字数统计，供恢复前预览）。
+- `database.sqlite`：该时间点的一致性 SQLite 快照。
+
+导入时依次校验：是否为有效 ZIP、清单格式与版本、数据库路径必须为 `database.sqlite`、大小上限、流式 SHA-256、SQLite `integrity_check`、必须含 `projects`/`chapters` 表。导入只会把备份包存为 `imported` 类型快照，不会覆盖当前数据；恢复要走“预览 → 确认”流程。后续远程双备份上传的就是这个文件。
+
+### 备份与恢复的安全网
+- 退出快照：桌面壳在终止后端前请求 `POST /api/backups/exit`，仅当有未备份改动时创建（保留 5 个）。
+- 导入前快照：TXT、Markdown、地图、作品包导入前创建 `before_import` 快照，失败则不执行导入。
+- 恢复前预览：`GET /api/backups/{id}/preview` 返回作品列表、统计和校验结果；校验失败的备份不可恢复。
+- 损坏恢复模式：启动时 `integrity_check` 失败则后端保持运行，仅开放 `/api/health`、`/api/backups*`、`/api/recovery*`，其余接口返回 503 `DATABASE_UNAVAILABLE`；前端弹出引导。恢复或重置时，损坏文件被改名为 `*.corrupt-<UTC 时间戳>.*`，不会删除。
+
 ### 多语言基础
 
 前端通过 `frontend/i18n.js` 加载 `frontend/locales/<locale>.json`。当前支持 `zh-CN` 与 `en-US`，首次访问按浏览器语言选择，之后使用 `motu.language` 保存在当前设备。语言包分为语义化 `messages` 与兼容现有静态界面的 `source` 映射；新增交互逻辑应优先使用 `t("模块.键名")`，不要在业务代码中新增需要展示给用户的硬编码文本。
