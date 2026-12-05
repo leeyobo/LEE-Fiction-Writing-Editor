@@ -74,6 +74,10 @@
       "restoreDamagedDetails": "当前数据库已损坏。损坏的文件不会被删除，而是改名为 .corrupt 文件保留；随后数据回到所选时间点。",
       "restoredFromDamaged": "已从备份恢复，损坏的数据库文件已改名保留"
     },
+    "diagnostics": {
+      "openLogs": "打开日志文件夹",
+      "openLogsHint": "排查后台服务问题时使用"
+    },
     "recovery": {
       "title": "数据库无法打开",
       "hint": "你的写作数据库打不开，数据没有被删除。请选择一个备份恢复；损坏的文件会改名保留，不会被覆盖。",
@@ -90,6 +94,9 @@
       "loading": "正在载入",
       "unavailable": "无法连接服务器，请检查地址、HTTPS 与跨域设置",
       "serverMissing": "尚未连接写作服务器",
+      "backendRestarting": "后台服务异常退出，正在自动重启…",
+      "backendRestarted": "后台服务已自动恢复",
+      "backendFailed": "后台服务多次异常退出，未能自动恢复。请重启应用，或打开日志文件夹查看原因。",
       "versionTooOld": "后端版本 {{version}} 过旧，当前前端需要 {{required}} 或更高版本。请停止旧服务后重新运行 python dev.py"
     },
     "defaults": {

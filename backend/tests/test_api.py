@@ -446,6 +446,32 @@ class ApiFlowTest(unittest.TestCase):
             self.client.post("/api/backups", json={"label": "more"})
             self.assertEqual(len(self.client.get("/api/backups").json()["backups"]), 4)
 
+    def test_desktop_shutdown_requires_the_launch_token(self):
+        calls = []
+        main.app.state.request_shutdown = lambda: calls.append("stop")
+        try:
+            headers = {"X-Lee-Shutdown-Token": "secret-token"}
+            with patch.dict(os.environ, {"LEE_SHUTDOWN_TOKEN": "secret-token"}):
+                # Not in desktop mode: refused even with the right token.
+                self.assertEqual(self.client.post("/api/desktop/shutdown", headers=headers).status_code, 403)
+            with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1", "LEE_SHUTDOWN_TOKEN": "secret-token"}):
+                self.assertEqual(self.client.post("/api/desktop/shutdown").status_code, 403)
+                self.assertEqual(
+                    self.client.post("/api/desktop/shutdown", headers={"X-Lee-Shutdown-Token": "wrong"}).status_code,
+                    403,
+                )
+                self.assertEqual(calls, [])
+                self.client.post("/api/projects", json={"title": "Before quit", "description": ""})
+                accepted = self.client.post("/api/desktop/shutdown", headers=headers)
+                self.assertEqual(accepted.status_code, 200)
+                self.assertEqual(calls, ["stop"])
+                reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
+                self.assertIn("exit", reasons)
+            with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1", "LEE_SHUTDOWN_TOKEN": ""}):
+                self.assertEqual(self.client.post("/api/desktop/shutdown", headers={"X-Lee-Shutdown-Token": ""}).status_code, 403)
+        finally:
+            del main.app.state.request_shutdown
+
     def test_restore_preview_lists_projects_and_reports_integrity(self):
         project = self.client.post(
             "/api/projects", json={"title": "预览作品", "description": ""}

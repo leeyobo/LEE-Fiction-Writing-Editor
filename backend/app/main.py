@@ -947,6 +947,33 @@ def shutdown() -> None:
     stop_automatic_backup_worker()
 
 
+@app.post("/api/desktop/shutdown")
+def desktop_shutdown(request: Request):
+    """Graceful stop requested by the desktop shell (token-protected).
+
+    The per-launch token is shared only with the shell through the environment
+    and a file in the user's data directory, so web pages cannot trigger it.
+    """
+    token = os.getenv("LEE_SHUTDOWN_TOKEN", "")
+    supplied = request.headers.get("x-lee-shutdown-token", "")
+    if (
+        not desktop_backups_enabled()
+        or not token
+        or not secrets.compare_digest(token.encode("utf-8"), supplied.encode("utf-8"))
+    ):
+        raise HTTPException(status_code=403, detail="无权关闭后台服务")
+    request_shutdown = getattr(app.state, "request_shutdown", None)
+    if request_shutdown is None:
+        raise HTTPException(status_code=503, detail="当前运行方式不支持关闭")
+    try:
+        snapshot_on_exit()
+    except Exception:
+        # A failing backup must not keep the service alive after the user quit.
+        pass
+    request_shutdown()
+    return {"ok": True}
+
+
 @app.get("/api/health")
 def health():
     return {

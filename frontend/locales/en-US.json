@@ -74,6 +74,10 @@
       "restoreDamagedDetails": "The current database is damaged. It will not be deleted; it is renamed to a .corrupt file and kept. Your data then returns to the selected point in time.",
       "restoredFromDamaged": "Restored from backup. The damaged database file was renamed and kept."
     },
+    "diagnostics": {
+      "openLogs": "Open Log Folder",
+      "openLogsHint": "Use this when troubleshooting background service problems"
+    },
     "recovery": {
       "title": "The database cannot be opened",
       "hint": "Your writing database could not be opened. Nothing was deleted. Pick a backup to restore; the damaged file is renamed and kept, never overwritten.",
@@ -90,6 +94,9 @@
       "loading": "Loading",
       "unavailable": "Cannot connect to the server. Check the address, HTTPS, and CORS settings.",
       "serverMissing": "No writing server is connected",
+      "backendRestarting": "The background service exited unexpectedly. Restarting automatically…",
+      "backendRestarted": "The background service recovered automatically.",
+      "backendFailed": "The background service kept exiting and could not be recovered. Restart the app, or open the log folder to see why.",
       "versionTooOld": "Backend version {{version}} is too old. This frontend requires {{required}} or later. Stop the old service and run python dev.py again."
     },
     "defaults": {

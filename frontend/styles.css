@@ -542,6 +542,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .modal form { padding: 26px; }
 .preference-modal { width: min(430px, calc(100% - 32px)); }
 .preference-modal .connection-help { margin-bottom: 0; }
+.preference-action[hidden] { display: none; }
 .preference-action { display: grid; grid-template-columns: 38px minmax(0,1fr) auto; align-items: center; gap: 11px; width: 100%; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #f8fbff; cursor: pointer; text-align: left; }
 .preference-action:hover { border-color: #9bbaf0; background: #eef5ff; }
 .preference-action-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #1d4ed8; background: #e4efff; font-size: 22px; }

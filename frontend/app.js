@@ -2,7 +2,8 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v95-backup-limit";
+let desktopApiUrl = DESKTOP_API_URL;
+const DESKTOP_ASSET_BUILD = "v96-desktop-stability";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -162,11 +163,20 @@ function apiErrorMessage(data, statusCode) {
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (state.config.apiKey) headers.Authorization = `Bearer ${state.config.apiKey}`;
+  const send = () => fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
+  const unavailable = () => new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
   let response;
   try {
-    response = await fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
+    response = await send();
   } catch (error) {
-    throw new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
+    // Reads are safe to repeat while the desktop shell restarts the backend.
+    const readOnly = !options.method || options.method.toUpperCase() === "GET";
+    if (!readOnly || !await recoverDesktopBackend()) throw unavailable();
+    try {
+      response = await send();
+    } catch (_) {
+      throw unavailable();
+    }
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
@@ -1921,6 +1931,8 @@ async function boot() {
   loadFindPanelLayout();
   loadSplitViewLayout();
   bindEvents();
+  $("#openLogFolderButton").hidden = !isDesktopRuntime();
+  await watchDesktopBackend();
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
   $("#languageSelect").value = currentLanguage();
@@ -1934,10 +1946,11 @@ async function boot() {
 async function prepareDesktopAssets() {
   if (!isDesktopRuntime()) return true;
 
+  await syncDesktopBackendUrl(20);
   const storedServerUrl = (localStorage.getItem("motu.serverUrl") || "").trim();
   if (!storedServerUrl || /^http:\/\/(localhost|127\.0\.0\.1):8000\/?$/i.test(storedServerUrl)) {
-    state.config.serverUrl = DESKTOP_API_URL;
-    localStorage.setItem("motu.serverUrl", DESKTOP_API_URL);
+    state.config.serverUrl = desktopApiUrl;
+    localStorage.setItem("motu.serverUrl", desktopApiUrl);
   }
 
   const previousBuild = localStorage.getItem("motu.desktopAssetBuild");
@@ -1963,12 +1976,94 @@ async function prepareDesktopAssets() {
   return true;
 }
 
+async function syncDesktopBackendUrl(attempts = 1) {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return false;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const port = Number(await invoke("get_backend_port"));
+      if (Number.isInteger(port) && port > 0) {
+        desktopApiUrl = `http://127.0.0.1:${port}`;
+        // The shell may fall back to another port; follow it unless the user
+        // pointed the app at a different server on purpose.
+        const stored = (localStorage.getItem("motu.serverUrl") || "").trim();
+        if (!stored || /^http:\/\/(localhost|127\.0\.0\.1):(8000|178\d\d)\/?$/i.test(stored)) {
+          state.config.serverUrl = desktopApiUrl;
+          localStorage.setItem("motu.serverUrl", desktopApiUrl);
+        }
+        return true;
+      }
+    } catch (_) {
+      // The shell may still be starting the backend.
+    }
+    if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  return false;
+}
+
+async function recoverDesktopBackend(maxAttempts = 30) {
+  if (!isDesktopRuntime() || normalizedServerUrl() !== desktopApiUrl) return false;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    await syncDesktopBackendUrl();
+    try {
+      const response = await fetch(`${desktopApiUrl}/api/health`, { cache: "no-store" });
+      if (response.ok) return true;
+    } catch (_) {
+      // Still restarting.
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  return false;
+}
+
+async function watchDesktopBackend() {
+  const listen = window.__TAURI__?.event?.listen;
+  if (!listen) return;
+  try {
+    await listen("backend-status", async event => {
+      const phase = String(event.payload || "").split("|")[0];
+      if (phase === "down") {
+        setSaveState(t("connection.backendRestarting", {}, "后台服务异常退出，正在自动重启…"), "saving");
+      } else if (phase === "up") {
+        await syncDesktopBackendUrl();
+        await waitForDesktopBackend();
+        try {
+          const health = await api("/api/health");
+          if (!state.project || health.database?.ok === false) {
+            await connect();
+            return;
+          }
+          await flushPendingProjectEdits();
+          setSaveState(t("connection.connected", {}, "已同步"), "saved");
+          toast(t("connection.backendRestarted", {}, "后台服务已自动恢复"));
+        } catch (error) {
+          setSaveState(t("connection.failed", {}, "连接失败"), "error");
+          toast(error.message);
+        }
+      } else if (phase === "failed") {
+        setSaveState(t("connection.failed", {}, "连接失败"), "error");
+        toast(t("connection.backendFailed", {}, "后台服务多次异常退出，未能自动恢复。请重启应用，或打开日志文件夹查看原因。"));
+      }
+    });
+  } catch (error) {
+    console.warn("Failed to watch the desktop backend", error);
+  }
+}
+
+async function openLogFolder() {
+  try {
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke) return;
+    await invoke("open_log_directory");
+  } catch (error) { toast(error.message || String(error)); }
+}
+
 async function waitForDesktopBackend(maxAttempts = 80) {
-  if (!isDesktopRuntime() || normalizedServerUrl() !== DESKTOP_API_URL) return;
+  if (!isDesktopRuntime() || normalizedServerUrl() !== desktopApiUrl) return;
   setSaveState(t("connection.connecting", {}, "正在连接"), "saving");
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      const response = await fetch(`${DESKTOP_API_URL}/api/health`, { cache: "no-store" });
+      const response = await fetch(`${desktopApiUrl}/api/health`, { cache: "no-store" });
       if (response.ok) return;
     } catch (_) {
       // PyInstaller one-file executables need a moment to unpack on first launch.
@@ -5222,6 +5317,7 @@ function bindEvents() {
   $("#editorMapButton").addEventListener("click", () => switchView("map"));
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
+  $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
   $("#createBackupButton")?.addEventListener("click", createManualBackup);
   $("#automaticBackupEnabled")?.addEventListener("change", () => {
     updateAutomaticBackupControls();
