@@ -380,6 +380,29 @@ class ApiFlowTest(unittest.TestCase):
             self.assertFalse(main.AUTO_BACKUP_DIRTY)
             self.assertFalse(self.client.post("/api/backups/exit").json()["created"])
 
+    def test_exit_and_import_snapshots_can_be_switched_off(self):
+        with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+            info = self.client.get("/api/backups").json()
+            self.assertTrue(info["exit_backup"])
+            self.assertTrue(info["before_import_backup"])
+            saved = self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "on_change_enabled": False,
+                      "exit_enabled": False, "before_import_enabled": False},
+            ).json()
+            self.assertFalse(saved["exit_backup"])
+            self.assertFalse(saved["before_import_backup"])
+
+            project = self.client.post("/api/projects", json={"title": "Off", "description": ""}).json()
+            self.assertFalse(self.client.post("/api/backups/exit").json()["created"])
+            self.client.post(
+                f"/api/projects/{project['id']}/chapters/import-text",
+                json={"volume_id": project["volumes"][0]["id"], "files": [{"title": "A", "content": "x"}]},
+            )
+            reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
+            self.assertNotIn("before_import", reasons)
+            self.assertNotIn("exit", reasons)
+
     def test_restore_preview_lists_projects_and_reports_integrity(self):
         project = self.client.post(
             "/api/projects", json={"title": "预览作品", "description": ""}

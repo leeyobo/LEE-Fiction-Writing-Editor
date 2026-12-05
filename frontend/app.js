@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v91-backup-export-dialog";
+const DESKTOP_ASSET_BUILD = "v92-backup-more-toggles";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -416,6 +416,8 @@ function syncAutomaticBackupControls() {
   if (!enabledInput) return;
   enabledInput.checked = scheduledEnabled;
   $("#changeBackupEnabled").checked = changeEnabled;
+  $("#exitBackupEnabled").checked = info.exit_backup !== false;
+  $("#importBackupEnabled").checked = info.before_import_backup !== false;
   let unit = 1;
   if (minutes % 1440 === 0) unit = 1440;
   else if (minutes % 60 === 0) unit = 60;
@@ -431,6 +433,14 @@ function updateAutomaticBackupControls() {
   const changeEnabled = $("#changeBackupEnabled").checked;
   scheduledToggle.dataset.enabled = String(scheduledEnabled);
   changeToggle.dataset.enabled = String(changeEnabled);
+  const exitToggle = $("#exitBackupToggle");
+  const importToggle = $("#importBackupToggle");
+  exitToggle.dataset.enabled = String($("#exitBackupEnabled").checked);
+  importToggle.dataset.enabled = String($("#importBackupEnabled").checked);
+  exitToggle.dataset.tip = t("backups.exitTitleHover", {}, "退出快照：关闭应用时，若有未备份的改动则创建恢复点");
+  importToggle.dataset.tip = t("backups.importTitleHover", {}, "导入前快照：导入 TXT、Markdown、地图或作品包前先创建恢复点");
+  exitToggle.setAttribute("aria-label", exitToggle.dataset.tip);
+  importToggle.setAttribute("aria-label", importToggle.dataset.tip);
   scheduledToggle.dataset.tip = t("backups.scheduledTitleHover", {}, "定时自动备份：按设定周期创建恢复点。开启时会弹出窗口设置周期。");
   changeToggle.dataset.tip = t("backups.changeTitleHover", {}, "输入或修改后备份：保存成功且静默 2 秒后创建恢复点");
   scheduledToggle.setAttribute("aria-label", scheduledToggle.dataset.tip);
@@ -479,7 +489,13 @@ async function saveAutomaticBackup({ showToast = true, saveInterval = true } = {
   try {
     await api("/api/backups/automatic", {
       method: "PUT",
-      body: JSON.stringify({ enabled, on_change_enabled: onChangeEnabled, interval_minutes: intervalMinutes }),
+      body: JSON.stringify({
+        enabled,
+        on_change_enabled: onChangeEnabled,
+        exit_enabled: $("#exitBackupEnabled").checked,
+        before_import_enabled: $("#importBackupEnabled").checked,
+        interval_minutes: intervalMinutes,
+      }),
     });
     await loadBackups();
     if ($("#backupScheduleDialog").open) $("#backupScheduleDialog").close();
@@ -5178,6 +5194,12 @@ function bindEvents() {
     updateAutomaticBackupControls();
     saveAutomaticBackup({ showToast: false, saveInterval: false });
   });
+  for (const id of ["#exitBackupEnabled", "#importBackupEnabled"]) {
+    $(id)?.addEventListener("change", () => {
+      updateAutomaticBackupControls();
+      saveAutomaticBackup({ showToast: false, saveInterval: false });
+    });
+  }
   $("#saveAutomaticBackupButton")?.addEventListener("click", saveAutomaticBackup);
   $("#refreshBackupsButton")?.addEventListener("click", () => loadBackups().catch(error => toast(error.message)));
   $("#openBackupFolderButton")?.addEventListener("click", openBackupFolder);

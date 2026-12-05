@@ -251,6 +251,8 @@ def snapshot_before_import(label: str) -> None:
     """Always keep a recovery point before an import can add or overwrite content."""
     if not desktop_backups_enabled():
         return
+    if not get_backup_settings(DATABASE_PATH)["before_import_enabled"]:
+        return
     try:
         create_snapshot(DATABASE_PATH, DB_LOCK, reason="before_import", label=label)
         prune_snapshots(DATABASE_PATH)
@@ -262,6 +264,8 @@ def snapshot_on_exit() -> Optional[dict]:
     """Capture unsaved-to-snapshot changes when the desktop application closes."""
     global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE
     if not desktop_backups_enabled() or not DATABASE_STATE["ok"]:
+        return None
+    if not get_backup_settings(DATABASE_PATH)["exit_enabled"]:
         return None
     with BACKUP_TRIGGER_LOCK:
         if not AUTO_BACKUP_DIRTY:
@@ -627,6 +631,8 @@ class BackupDirectoryUpdate(BaseModel):
 class BackupAutomaticUpdate(BaseModel):
     enabled: bool = True
     on_change_enabled: Optional[bool] = None
+    exit_enabled: Optional[bool] = None
+    before_import_enabled: Optional[bool] = None
     interval_minutes: int = Field(default=5, ge=1, le=10080)
 
 
@@ -961,6 +967,8 @@ def get_backups():
         "backups": backups,
         "automatic": bool(preferences["automatic_enabled"]),
         "on_change_backup": bool(preferences["on_change_enabled"]),
+        "exit_backup": bool(preferences.get("exit_enabled", True)),
+        "before_import_backup": bool(preferences.get("before_import_enabled", True)),
         "desktop": desktop_backups_enabled(),
         "database": {"ok": DATABASE_STATE["ok"], "error": DATABASE_STATE["error"]},
         "warning": warning,
@@ -991,11 +999,17 @@ def update_automatic_backup(payload: BackupAutomaticUpdate):
     }
     if payload.on_change_enabled is not None:
         changes["on_change_enabled"] = payload.on_change_enabled
+    if payload.exit_enabled is not None:
+        changes["exit_enabled"] = payload.exit_enabled
+    if payload.before_import_enabled is not None:
+        changes["before_import_enabled"] = payload.before_import_enabled
     settings = save_backup_settings(DATABASE_PATH, **changes)
     reset_automatic_backup_timer()
     return {
         "automatic": settings["automatic_enabled"],
         "on_change_backup": settings["on_change_enabled"],
+        "exit_backup": settings["exit_enabled"],
+        "before_import_backup": settings["before_import_enabled"],
         "automatic_policy": {
             "mode": "independent",
             "interval_minutes": settings["automatic_interval_minutes"],

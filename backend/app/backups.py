@@ -55,6 +55,8 @@ def get_backup_settings(database_path: Path) -> dict:
         "backup_directory": str(payload.get("backup_directory", "")).strip(),
         "automatic_enabled": automatic_enabled,
         "on_change_enabled": bool(payload.get("on_change_enabled", automatic_enabled)),
+        "exit_enabled": bool(payload.get("exit_enabled", True)),
+        "before_import_enabled": bool(payload.get("before_import_enabled", True)),
         "automatic_interval_minutes": min(10080, max(1, interval)),
     }
 
