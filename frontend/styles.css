@@ -686,13 +686,14 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .connection-help { margin: 0 0 16px; padding: 9px 11px; border-radius: 8px; color: #5e7190; background: #f1f6fd; font-size: 11px; line-height: 1.55; }
 .connection-help code { color: #1d4ed8; font-family: Consolas, monospace; font-weight: 600; }
 .backup-modal { width: min(780px, calc(100% - 32px)); max-height: min(86dvh, 820px); overflow: auto; }
-.backup-toggle-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.backup-interval-chip { position: relative; padding: 3px 8px; border: 1px solid #a7dfc4; border-radius: 999px; color: #16784f; background: #f0fbf5; cursor: pointer; font-size: 10px; font-weight: 650; }
+.backup-toggle-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: center; gap: 6px; margin-top: 2px; }
+.backup-interval-chip { grid-column: 1 / -1; order: 3; justify-self: start; position: relative; padding: 3px 10px; border: 1px solid #a7dfc4; border-radius: 999px; color: #16784f; background: #f0fbf5; cursor: pointer; font-size: 10px; font-weight: 650; }
+.backup-interval-chip[hidden] { display: none; }
 .backup-interval-chip:hover { background: #e2f6ec; }
 .backup-toggle[data-tip]:hover::after, .backup-interval-chip[data-tip]:hover::after { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; width: 210px; padding: 7px 9px; border-radius: 8px; color: white; background: #1f3350; box-shadow: 0 6px 18px rgba(15,23,42,.25); content: attr(data-tip); font-size: 10px; font-weight: 500; line-height: 1.5; white-space: normal; pointer-events: none; }
-.backup-toggle { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; color: #526681; background: #f8fbff; cursor: pointer; transition: border-color .16s ease, background .16s ease, color .16s ease; }
+.modal .backup-toggle, .backup-toggle { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 7px; min-height: 28px; margin: 0; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; color: #526681; background: #f8fbff; cursor: pointer; transition: border-color .16s ease, background .16s ease, color .16s ease; }
 .backup-toggle:hover { border-color: #9eb9df; background: #f1f7ff; }
-.backup-toggle-label { font-size: 10px; font-weight: 650; white-space: nowrap; }
+.backup-toggle-label { font-size: 11px; font-weight: 650; white-space: nowrap; }
 .backup-toggle input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .backup-toggle-track { position: relative; flex: 0 0 auto; width: 29px; height: 17px; border-radius: 999px; background: #cbd5e1; transition: background .18s ease; }
 .backup-toggle-track::after { position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgba(15,23,42,.22); content: ""; transition: transform .18s ease; }
@@ -701,9 +702,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-toggle input:focus-visible + .backup-toggle-track { outline: 3px solid rgba(37,99,235,.24); outline-offset: 2px; }
 .backup-toggle[data-enabled="true"] { color: #16784f; border-color: #a7dfc4; background: #f0fbf5; }
 .backup-toggle.is-saving { opacity: .65; pointer-events: none; }
-.backup-status-wrap { display: grid; grid-template-columns: 1.5fr 1fr 1.3fr; gap: 8px; margin-bottom: 10px; }
+.backup-status-wrap { display: grid; grid-template-columns: 1.7fr 1fr 1.3fr; align-items: stretch; gap: 8px; margin-bottom: 10px; }
 .backup-status { display: contents; }
-.backup-protection-card { overflow: visible; }
+.backup-protection-card { display: flex; flex-direction: column; justify-content: center; gap: 4px; overflow: visible; }
+.backup-protection-card > small { margin-bottom: 0; }
 .backup-status-card { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7faff; }
 .backup-status-card small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; }
 .backup-status-card strong { display: block; overflow: hidden; color: #30476a; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
