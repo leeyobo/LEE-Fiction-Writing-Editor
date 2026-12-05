@@ -2,7 +2,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
-const DESKTOP_ASSET_BUILD = "v85-periodic-backups";
+const DESKTOP_ASSET_BUILD = "v88-compact-backup-toggles";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -409,11 +409,13 @@ function formatBackupInterval(minutes) {
 
 function syncAutomaticBackupControls() {
   const info = state.backupInfo || {};
-  const enabled = Boolean(info.automatic);
+  const scheduledEnabled = Boolean(info.automatic);
+  const changeEnabled = Boolean(info.on_change_backup);
   const minutes = Math.max(1, Number(info.automatic_policy?.interval_minutes) || 5);
   const enabledInput = $("#automaticBackupEnabled");
   if (!enabledInput) return;
-  enabledInput.checked = enabled;
+  enabledInput.checked = scheduledEnabled;
+  $("#changeBackupEnabled").checked = changeEnabled;
   let unit = 1;
   if (minutes % 1440 === 0) unit = 1440;
   else if (minutes % 60 === 0) unit = 60;
@@ -423,66 +425,83 @@ function syncAutomaticBackupControls() {
 }
 
 function updateAutomaticBackupControls() {
-  const enabled = $("#automaticBackupEnabled").checked;
-  $("#automaticBackupInterval").disabled = !enabled;
-  $("#automaticBackupUnit").disabled = !enabled;
-  $("#automaticBackupEnabledLabel").textContent = enabled
-    ? t("backups.enabled", {}, "已开启")
-    : t("backups.disabled", {}, "已关闭");
-  const seconds = Number(state.backupInfo?.automatic_policy?.seconds_until_next);
-  $("#automaticBackupNextRun").textContent = enabled && Number.isFinite(seconds)
-    ? t("backups.nextRun", { minutes: Math.max(1, Math.ceil(seconds / 60)) }, `约 ${Math.max(1, Math.ceil(seconds / 60))} 分钟后执行`)
-    : "";
+  const scheduledToggle = $("#scheduledBackupToggle");
+  const changeToggle = $("#changeBackupToggle");
+  const scheduledEnabled = $("#automaticBackupEnabled").checked;
+  const changeEnabled = $("#changeBackupEnabled").checked;
+  scheduledToggle.dataset.enabled = String(scheduledEnabled);
+  changeToggle.dataset.enabled = String(changeEnabled);
+  $("#automaticBackupPanel").hidden = !isDesktopRuntime() || !scheduledEnabled;
+  scheduledToggle.title = t("backups.scheduledTitleHover", {}, "定时自动备份：按设定周期创建恢复点");
+  changeToggle.title = t("backups.changeTitleHover", {}, "输入或修改后备份：保存成功且静默 2 秒后创建恢复点");
+  scheduledToggle.setAttribute("aria-label", scheduledToggle.title);
+  changeToggle.setAttribute("aria-label", changeToggle.title);
+  $("#backupPolicy").title = t(
+    "backups.policyHover",
+    {},
+    "桌面版始终创建启动、每日、每周及危险操作前保护快照；顶部开关仅控制写作自动备份。",
+  );
+  const nextRunSeconds = state.backupInfo?.automatic_policy?.seconds_until_next;
+  const seconds = Number(nextRunSeconds);
+  const idleSeconds = Number(state.backupInfo?.automatic_policy?.idle_seconds) || 2;
+  if ((!scheduledEnabled && !changeEnabled) || nextRunSeconds == null || !Number.isFinite(seconds)) {
+    $("#automaticBackupNextRun").textContent = "";
+  } else if (seconds <= idleSeconds + 1) {
+    const remaining = Math.max(1, Math.ceil(seconds));
+    $("#automaticBackupNextRun").textContent = t("backups.nextRunSeconds", { seconds: remaining }, `约 ${remaining} 秒后执行`);
+  } else {
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    $("#automaticBackupNextRun").textContent = t("backups.nextRun", { minutes }, `约 ${minutes} 分钟后执行`);
+  }
 }
 
-function toggleAutomaticBackupPanel(force) {
-  const panel = $("#automaticBackupPanel");
-  const show = typeof force === "boolean" ? force : panel.hidden;
-  panel.hidden = !show;
-  if (show) syncAutomaticBackupControls();
-}
-
-async function saveAutomaticBackup() {
+async function saveAutomaticBackup({ showToast = true, saveInterval = true } = {}) {
   const button = $("#saveAutomaticBackupButton");
+  const scheduledToggle = $("#scheduledBackupToggle");
+  const changeToggle = $("#changeBackupToggle");
   const enabled = $("#automaticBackupEnabled").checked;
+  const onChangeEnabled = $("#changeBackupEnabled").checked;
   const amount = Number($("#automaticBackupInterval").value);
   const unit = Number($("#automaticBackupUnit").value);
-  const intervalMinutes = Math.round(amount * unit);
-  if (!Number.isFinite(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 10080) {
+  const intervalMinutes = saveInterval
+    ? Math.round(amount * unit)
+    : Math.max(1, Number(state.backupInfo?.automatic_policy?.interval_minutes) || 5);
+  if (saveInterval && (!Number.isFinite(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 10080)) {
     toast(t("backups.intervalInvalid", {}, "备份周期必须在 1 分钟到 7 天之间"));
     return;
   }
   button.disabled = true;
+  scheduledToggle.classList.add("is-saving");
+  changeToggle.classList.add("is-saving");
   try {
     await api("/api/backups/automatic", {
       method: "PUT",
-      body: JSON.stringify({ enabled, interval_minutes: intervalMinutes }),
+      body: JSON.stringify({ enabled, on_change_enabled: onChangeEnabled, interval_minutes: intervalMinutes }),
     });
     await loadBackups();
-    toggleAutomaticBackupPanel(false);
-    toast(enabled
-      ? t("backups.scheduleSaved", { interval: formatBackupInterval(intervalMinutes) }, `自动备份已开启：每 ${formatBackupInterval(intervalMinutes)}执行一次`)
-      : t("backups.scheduleDisabled", {}, "周期自动备份已关闭"));
-  } catch (error) { toast(error.message); }
-  finally { button.disabled = false; }
+    if (showToast) toast(t("backups.scheduleSaved", { interval: formatBackupInterval(intervalMinutes) }, `备份设置已保存 · 周期 ${formatBackupInterval(intervalMinutes)}`));
+  } catch (error) {
+    syncAutomaticBackupControls();
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    scheduledToggle.classList.remove("is-saving");
+    changeToggle.classList.remove("is-saving");
+  }
 }
 
 function renderBackups() {
   const info = state.backupInfo || {};
   const backups = state.backups || [];
   const latest = backups[0];
-  const intervalMinutes = Number(info.automatic_policy?.interval_minutes) || 5;
-  const automaticText = info.automatic
-    ? t("backups.autoEnabled", { interval: formatBackupInterval(intervalMinutes) }, `已开启 · 每 ${formatBackupInterval(intervalMinutes)}主动备份`)
-    : t("backups.manualOnly", {}, "仅手动备份");
   $("#backupStatus").innerHTML = `
-    <div class="backup-status-card"><small>${escapeHtml(tr("自动保护"))}</small><strong title="${escapeHtml(automaticText)}">${escapeHtml(automaticText)}</strong></div>
     <div class="backup-status-card"><small>${escapeHtml(tr("备份数量"))}</small><strong>${backups.length}</strong></div>
     <div class="backup-status-card" title="${escapeHtml(info.backup_directory || "")}"><small>${escapeHtml(tr("最近备份"))}</small><strong>${latest ? escapeHtml(formatBackupDate(latest.created_at)) : "—"}</strong></div>
     ${info.warning ? `<div class="backup-status-card backup-status-warning"><small>${escapeHtml(tr("自动备份警告"))}</small><strong title="${escapeHtml(info.warning)}">${escapeHtml(info.warning)}</strong></div>` : ""}`;
   $("#openBackupFolderButton").hidden = !isDesktopRuntime();
   $("#changeBackupFolderButton").hidden = !isDesktopRuntime();
-  $("#automaticBackupButton").hidden = !isDesktopRuntime();
+  $("#backupToggleControls").hidden = !isDesktopRuntime();
+  $("#automaticBackupPanel").hidden = !isDesktopRuntime();
   const location = info.backup_directory || t("backups.notAvailable", {}, "仅桌面版可设置");
   $("#backupDirectoryPath").textContent = location;
   $("#backupDirectoryPath").title = location;
@@ -510,7 +529,7 @@ async function loadBackups() {
   state.backupInfo = result;
   state.backups = result.backups || [];
   renderBackups();
-  if ($("#automaticBackupPanel")?.hidden) syncAutomaticBackupControls();
+  syncAutomaticBackupControls();
 }
 
 async function openBackupManager() {
@@ -5012,10 +5031,15 @@ function bindEvents() {
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
   $("#createBackupButton")?.addEventListener("click", createManualBackup);
-  $("#automaticBackupButton")?.addEventListener("click", () => toggleAutomaticBackupPanel());
-  $("#automaticBackupEnabled")?.addEventListener("change", updateAutomaticBackupControls);
+  $("#automaticBackupEnabled")?.addEventListener("change", () => {
+    updateAutomaticBackupControls();
+    saveAutomaticBackup({ showToast: false, saveInterval: false });
+  });
+  $("#changeBackupEnabled")?.addEventListener("change", () => {
+    updateAutomaticBackupControls();
+    saveAutomaticBackup({ showToast: false, saveInterval: false });
+  });
   $("#saveAutomaticBackupButton")?.addEventListener("click", saveAutomaticBackup);
-  $("#cancelAutomaticBackupButton")?.addEventListener("click", () => toggleAutomaticBackupPanel(false));
   $("#refreshBackupsButton")?.addEventListener("click", () => loadBackups().catch(error => toast(error.message)));
   $("#openBackupFolderButton")?.addEventListener("click", openBackupFolder);
   $("#changeBackupFolderButton")?.addEventListener("click", changeBackupFolder);

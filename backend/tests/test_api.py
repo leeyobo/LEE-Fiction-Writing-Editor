@@ -29,6 +29,7 @@ class ApiFlowTest(unittest.TestCase):
         main.AUTO_BACKUP_LAST_CHANGE_AT = 0.0
         main.AUTO_BACKUP_LAST_CREATED_AT = 0.0
         main.AUTO_BACKUP_NEXT_RUN_AT = 0.0
+        main.AUTO_BACKUP_RETRY_AT = 0.0
         main.init_db()
         self.client_context = TestClient(main.app)
         self.client = self.client_context.__enter__()
@@ -193,7 +194,7 @@ class ApiFlowTest(unittest.TestCase):
             self.assertFalse(main.AUTO_BACKUP_DIRTY)
             listed = self.client.get("/api/backups").json()
             self.assertEqual(listed["backups"][0]["reason"], "autosave")
-            self.assertEqual(listed["automatic_policy"]["mode"], "periodic")
+            self.assertEqual(listed["automatic_policy"]["mode"], "independent")
             self.assertEqual(listed["automatic_policy"]["interval_minutes"], 5)
 
     def test_automatic_backup_worker_runs_without_reopening_manager(self):
@@ -216,19 +217,58 @@ class ApiFlowTest(unittest.TestCase):
             main.stop_automatic_backup_worker()
             main.AUTO_BACKUP_POLL_SECONDS = original_poll
 
+    def test_change_event_backup_can_run_independently_of_periodic_backup(self):
+        original_poll = main.AUTO_BACKUP_POLL_SECONDS
+        original_idle = main.AUTO_BACKUP_IDLE_SECONDS
+        try:
+            main.AUTO_BACKUP_POLL_SECONDS = 0.02
+            main.AUTO_BACKUP_IDLE_SECONDS = 0.05
+            with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
+                settings = self.client.put(
+                    "/api/backups/automatic",
+                    json={"enabled": False, "on_change_enabled": True, "interval_minutes": 17},
+                )
+                self.assertEqual(settings.status_code, 200)
+                self.assertFalse(settings.json()["automatic"])
+                self.assertTrue(settings.json()["on_change_backup"])
+
+                project = self.client.post(
+                    "/api/projects", json={"title": "Event backup", "description": ""}
+                )
+                self.assertEqual(project.status_code, 201)
+                main.start_automatic_backup_worker()
+
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    if any(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)):
+                        break
+                    time.sleep(0.02)
+
+                autosaves = [
+                    item for item in main.list_snapshots(main.DATABASE_PATH)
+                    if item["reason"] == "autosave"
+                ]
+                self.assertEqual(len(autosaves), 1)
+                self.assertFalse(main.AUTO_BACKUP_DIRTY)
+        finally:
+            main.stop_automatic_backup_worker()
+            main.AUTO_BACKUP_POLL_SECONDS = original_poll
+            main.AUTO_BACKUP_IDLE_SECONDS = original_idle
+
     def test_periodic_backup_schedule_is_user_configurable_and_persisted(self):
         with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
             enabled = self.client.put(
                 "/api/backups/automatic",
-                json={"enabled": True, "interval_minutes": 17},
+                json={"enabled": True, "on_change_enabled": False, "interval_minutes": 17},
             )
             self.assertEqual(enabled.status_code, 200, enabled.text)
             self.assertTrue(enabled.json()["automatic"])
+            self.assertFalse(enabled.json()["on_change_backup"])
             self.assertEqual(enabled.json()["automatic_policy"]["interval_minutes"], 17)
 
             listed = self.client.get("/api/backups").json()
             self.assertTrue(listed["automatic"])
-            self.assertEqual(listed["automatic_policy"]["mode"], "periodic")
+            self.assertEqual(listed["automatic_policy"]["mode"], "independent")
             self.assertEqual(listed["automatic_policy"]["interval_minutes"], 17)
             self.assertGreater(listed["automatic_policy"]["seconds_until_next"], 0)
 
@@ -241,12 +281,50 @@ class ApiFlowTest(unittest.TestCase):
 
             disabled = self.client.put(
                 "/api/backups/automatic",
-                json={"enabled": False, "interval_minutes": 17},
+                json={"enabled": False, "on_change_enabled": True, "interval_minutes": 17},
             )
             self.assertEqual(disabled.status_code, 200)
             self.assertFalse(disabled.json()["automatic"])
-            main.AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() - 1
+            self.assertTrue(disabled.json()["on_change_backup"])
+            self.assertEqual(main.AUTO_BACKUP_NEXT_RUN_AT, 0.0)
+
+            project = self.client.post(
+                "/api/projects", json={"title": "Event-only backup", "description": ""}
+            ).json()
+            chapter_id = project["chapters"][0]["id"]
+            changed = self.client.patch(
+                f"/api/chapters/{chapter_id}", json={"content": "Saved with only change backup on."}
+            )
+            self.assertEqual(changed.status_code, 200)
+            main.AUTO_BACKUP_LAST_CHANGE_AT = time.monotonic() - main.AUTO_BACKUP_IDLE_SECONDS - 1
+            snapshot = main.run_automatic_backup_cycle()
+            self.assertIsNotNone(snapshot)
+            self.assertFalse(main.AUTO_BACKUP_DIRTY)
+
+            both_disabled = self.client.put(
+                "/api/backups/automatic",
+                json={"enabled": False, "on_change_enabled": False, "interval_minutes": 17},
+            )
+            self.assertEqual(both_disabled.status_code, 200)
+            self.assertFalse(both_disabled.json()["automatic"])
+            self.assertFalse(both_disabled.json()["on_change_backup"])
+            autosaves_before = sum(
+                item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)
+            )
+            project = self.client.post(
+                "/api/projects", json={"title": "No auto backup", "description": ""}
+            ).json()
+            changed = self.client.patch(
+                f"/api/chapters/{project['chapters'][0]['id']}",
+                json={"content": "Both writing backup switches are off."},
+            )
+            self.assertEqual(changed.status_code, 200)
             self.assertIsNone(main.run_automatic_backup_cycle())
+            self.assertTrue(main.AUTO_BACKUP_DIRTY)
+            self.assertEqual(
+                sum(item["reason"] == "autosave" for item in main.list_snapshots(main.DATABASE_PATH)),
+                autosaves_before,
+            )
 
     def test_desktop_backup_location_can_change_and_existing_files_are_migrated(self):
         with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):

@@ -49,9 +49,11 @@ def get_backup_settings(database_path: Path) -> dict:
         interval = int(interval)
     except (TypeError, ValueError):
         interval = 5
+    automatic_enabled = bool(payload.get("automatic_enabled", True))
     return {
         "backup_directory": str(payload.get("backup_directory", "")).strip(),
-        "automatic_enabled": bool(payload.get("automatic_enabled", True)),
+        "automatic_enabled": automatic_enabled,
+        "on_change_enabled": bool(payload.get("on_change_enabled", automatic_enabled)),
         "automatic_interval_minutes": min(10080, max(1, interval)),
     }
 

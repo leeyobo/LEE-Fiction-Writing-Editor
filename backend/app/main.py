@@ -10,6 +10,7 @@ import zipfile
 import zlib
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from math import ceil
 from pathlib import Path
 from typing import List, Literal, Optional
 from uuid import uuid4
@@ -45,12 +46,14 @@ BACKUP_TRIGGER_LOCK = threading.Lock()
 LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
 BACKUP_STARTUP_ERROR: Optional[str] = None
 BACKUP_RUNTIME_ERROR: Optional[str] = None
-AUTO_BACKUP_POLL_SECONDS = max(1.0, float(os.getenv("LEE_AUTO_BACKUP_POLL_SECONDS", "5")))
+AUTO_BACKUP_POLL_SECONDS = max(1.0, float(os.getenv("LEE_AUTO_BACKUP_POLL_SECONDS", "1")))
+AUTO_BACKUP_IDLE_SECONDS = 2.0
 AUTO_BACKUP_DIRTY = False
 AUTO_BACKUP_DIRTY_SINCE = 0.0
 AUTO_BACKUP_LAST_CHANGE_AT = 0.0
 AUTO_BACKUP_LAST_CREATED_AT = 0.0
 AUTO_BACKUP_NEXT_RUN_AT = 0.0
+AUTO_BACKUP_RETRY_AT = 0.0
 AUTO_BACKUP_STOP_EVENT = threading.Event()
 AUTO_BACKUP_THREAD: Optional[threading.Thread] = None
 
@@ -95,7 +98,11 @@ def mark_automatic_backup_dirty() -> None:
 
 def automatic_backup_preferences() -> dict:
     if not desktop_backups_enabled():
-        return {"automatic_enabled": False, "automatic_interval_minutes": 5}
+        return {
+            "automatic_enabled": False,
+            "on_change_enabled": False,
+            "automatic_interval_minutes": 5,
+        }
     return get_backup_settings(DATABASE_PATH)
 
 
@@ -104,31 +111,63 @@ def reset_automatic_backup_timer(*, run_immediately: bool = False) -> None:
     preferences = automatic_backup_preferences()
     interval_seconds = preferences["automatic_interval_minutes"] * 60
     with BACKUP_TRIGGER_LOCK:
-        AUTO_BACKUP_NEXT_RUN_AT = time.monotonic() + (0 if run_immediately else interval_seconds)
+        AUTO_BACKUP_NEXT_RUN_AT = (
+            time.monotonic() + (0 if run_immediately else interval_seconds)
+            if preferences["automatic_enabled"]
+            else 0.0
+        )
+
+
+def automatic_backup_seconds_until_next(preferences: dict) -> Optional[int]:
+    deadlines = []
+    if preferences["automatic_enabled"] and AUTO_BACKUP_NEXT_RUN_AT > 0:
+        deadlines.append(AUTO_BACKUP_NEXT_RUN_AT)
+    if preferences["on_change_enabled"] and AUTO_BACKUP_DIRTY and AUTO_BACKUP_LAST_CHANGE_AT > 0:
+        deadlines.append(AUTO_BACKUP_LAST_CHANGE_AT + AUTO_BACKUP_IDLE_SECONDS)
+    if not deadlines:
+        return None
+    next_deadline = min(deadlines)
+    if AUTO_BACKUP_RETRY_AT > 0:
+        next_deadline = max(next_deadline, AUTO_BACKUP_RETRY_AT)
+    return max(0, ceil(next_deadline - time.monotonic()))
 
 
 def run_automatic_backup_cycle(*, force: bool = False) -> Optional[dict]:
-    """Create a snapshot on the user-configured periodic schedule."""
+    """Create a snapshot after an idle edit burst or on the periodic schedule."""
     global AUTO_BACKUP_DIRTY, AUTO_BACKUP_DIRTY_SINCE, AUTO_BACKUP_LAST_CREATED_AT, AUTO_BACKUP_NEXT_RUN_AT
-    global BACKUP_RUNTIME_ERROR
+    global AUTO_BACKUP_RETRY_AT, BACKUP_RUNTIME_ERROR
     if not desktop_backups_enabled():
         return None
     preferences = automatic_backup_preferences()
-    if not preferences["automatic_enabled"]:
+    if not preferences["automatic_enabled"] and not preferences["on_change_enabled"]:
         return None
     interval_seconds = preferences["automatic_interval_minutes"] * 60
     current = time.monotonic()
     with BACKUP_TRIGGER_LOCK:
-        if AUTO_BACKUP_NEXT_RUN_AT <= 0:
+        if preferences["automatic_enabled"] and AUTO_BACKUP_NEXT_RUN_AT <= 0:
             AUTO_BACKUP_NEXT_RUN_AT = current + interval_seconds
-        if not force and current < AUTO_BACKUP_NEXT_RUN_AT:
+        if not force and current < AUTO_BACKUP_RETRY_AT:
+            return None
+        periodic_due = preferences["automatic_enabled"] and current >= AUTO_BACKUP_NEXT_RUN_AT
+        edits_idle = (
+            preferences["on_change_enabled"]
+            and AUTO_BACKUP_DIRTY
+            and AUTO_BACKUP_LAST_CHANGE_AT > 0
+            and current - AUTO_BACKUP_LAST_CHANGE_AT >= AUTO_BACKUP_IDLE_SECONDS
+        )
+        if not force and not periodic_due and not edits_idle:
             return None
         captured_change_at = AUTO_BACKUP_LAST_CHANGE_AT
         try:
             snapshot = create_snapshot(DATABASE_PATH, DB_LOCK, reason="autosave")
             prune_snapshots(DATABASE_PATH)
             AUTO_BACKUP_LAST_CREATED_AT = time.monotonic()
-            AUTO_BACKUP_NEXT_RUN_AT = AUTO_BACKUP_LAST_CREATED_AT + interval_seconds
+            AUTO_BACKUP_NEXT_RUN_AT = (
+                AUTO_BACKUP_LAST_CREATED_AT + interval_seconds
+                if preferences["automatic_enabled"]
+                else 0.0
+            )
+            AUTO_BACKUP_RETRY_AT = 0.0
             BACKUP_RUNTIME_ERROR = None
             # A request may have completed while SQLite was being copied. Keep
             # the dirty flag in that case so the newer state gets its own point.
@@ -142,7 +181,8 @@ def run_automatic_backup_cycle(*, force: bool = False) -> Optional[dict]:
             BACKUP_RUNTIME_ERROR = str(exception)
             # Retry soon instead of waiting a complete interval after a
             # temporarily unavailable backup drive.
-            AUTO_BACKUP_NEXT_RUN_AT = current + min(60, interval_seconds)
+            AUTO_BACKUP_RETRY_AT = current + min(60, interval_seconds)
+            AUTO_BACKUP_NEXT_RUN_AT = AUTO_BACKUP_RETRY_AT if preferences["automatic_enabled"] else 0.0
             return None
 
 
@@ -519,6 +559,7 @@ class BackupDirectoryUpdate(BaseModel):
 
 class BackupAutomaticUpdate(BaseModel):
     enabled: bool = True
+    on_change_enabled: Optional[bool] = None
     interval_minutes: int = Field(default=5, ge=1, le=10080)
 
 
@@ -840,16 +881,16 @@ def get_backups():
     response = {
         "backups": backups,
         "automatic": bool(preferences["automatic_enabled"]),
+        "on_change_backup": bool(preferences["on_change_enabled"]),
         "desktop": desktop_backups_enabled(),
         "warning": warning,
         "pending_changes": AUTO_BACKUP_DIRTY,
         "automatic_policy": {
-            "mode": "periodic",
+            "mode": "independent",
             "interval_minutes": int(preferences["automatic_interval_minutes"]),
             "autosave_retention": 20,
-            "seconds_until_next": max(0, int(AUTO_BACKUP_NEXT_RUN_AT - time.monotonic()))
-            if preferences["automatic_enabled"] and AUTO_BACKUP_NEXT_RUN_AT > 0
-            else None,
+            "idle_seconds": AUTO_BACKUP_IDLE_SECONDS,
+            "seconds_until_next": automatic_backup_seconds_until_next(preferences),
         },
     }
     if desktop_backups_enabled():
@@ -864,21 +905,22 @@ def get_backups():
 def update_automatic_backup(payload: BackupAutomaticUpdate):
     if not desktop_backups_enabled():
         raise HTTPException(status_code=400, detail="只有桌面版可以设置自动备份")
-    settings = save_backup_settings(
-        DATABASE_PATH,
-        automatic_enabled=payload.enabled,
-        automatic_interval_minutes=payload.interval_minutes,
-    )
+    changes = {
+        "automatic_enabled": payload.enabled,
+        "automatic_interval_minutes": payload.interval_minutes,
+    }
+    if payload.on_change_enabled is not None:
+        changes["on_change_enabled"] = payload.on_change_enabled
+    settings = save_backup_settings(DATABASE_PATH, **changes)
     reset_automatic_backup_timer()
     return {
         "automatic": settings["automatic_enabled"],
+        "on_change_backup": settings["on_change_enabled"],
         "automatic_policy": {
-            "mode": "periodic",
+            "mode": "independent",
             "interval_minutes": settings["automatic_interval_minutes"],
             "autosave_retention": 20,
-            "seconds_until_next": settings["automatic_interval_minutes"] * 60
-            if settings["automatic_enabled"]
-            else None,
+            "seconds_until_next": automatic_backup_seconds_until_next(settings),
         },
     }
 
