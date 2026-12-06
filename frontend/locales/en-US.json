@@ -92,8 +92,12 @@
       "lastLocal": "Last local backup",
       "lastRemote": "Last remote backup",
       "protection": "Remote protection",
+      "protectionHelpButton": "View remote protection help",
+      "protectionHelpTitle": "Remote protection",
+      "protectionHelpIntro": "The five triggers work independently and can be enabled as needed. Each trigger encrypts and uploads the current working database; unchanged content is skipped.",
+      "protectionHelpFooter": "These controls upload only the current working database; they do not synchronize the Local Backups list. Automatic overwrites pause when a remote version conflict requires your decision.",
+      "closeHelp": "Got it",
       "autoUploadShort": "Auto-upload Working Copy",
-      "autoUploadHelp": "The five triggers work independently and upload the current working database only; they do not synchronize the local backup list. Identical content is skipped.",
       "triggerSettings": "Remote automatic protection",
       "scheduledUpload": "Scheduled upload",
       "changeUpload": "Upload after edits",
@@ -717,5 +721,6 @@
     ,"锁定后可从图形上直接拖动画布": "When locked, drag the canvas directly from shapes"
     ,"颜色": "Color"
     ,"，一次启动前端与后端。": " to start the frontend and backend together."
+    ,"查看远程保护说明": "View remote protection help"
   }
 }

@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v114-remote-trigger-controls";
+const DESKTOP_ASSET_BUILD = "v115-remote-protection-help-dialog";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -701,6 +701,10 @@ function renderRemoteBackup() {
   const configured = Boolean(config.configured);
   const intervalMinutes = Number(config.interval_minutes) || 30;
   const keepVersions = Number(config.keep_versions) || 20;
+  const protectionHelpButton = $("#remoteProtectionHelpButton");
+  const protectionHelpLabel = t("remote.protectionHelpButton", {}, "查看远程保护说明");
+  protectionHelpButton.title = protectionHelpLabel;
+  protectionHelpButton.setAttribute("aria-label", protectionHelpLabel);
   $("#remoteSummary").innerHTML = `
     <div class="backup-status-card"><div class="backup-count-head"><small>${escapeHtml(t("remote.versionCount", {}, "远程版本"))}</small><button id="remoteVersionLimitButton" class="backup-limit-button" type="button">${escapeHtml(t("remote.keepVersionsShort", {}, "保留版本数"))}</button></div><strong>${versions.length}<span class="backup-count-max"> / ${keepVersions}</span></strong></div>
     <div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${latestRemote?.created_at || info.last_upload_at ? escapeHtml(formatBackupDate(latestRemote?.created_at || info.last_upload_at)) : "—"}</strong></div>`;
@@ -5924,6 +5928,7 @@ function bindEvents() {
   });
   $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
   $("#configureRemoteButton")?.addEventListener("click", openRemoteConfig);
+  $("#remoteProtectionHelpButton")?.addEventListener("click", () => $("#remoteProtectionHelpDialog")?.showModal());
   for (const trigger of REMOTE_TRIGGER_CONTROLS) {
     $(trigger.quick)?.addEventListener("change", () => saveRemoteTriggerQuick(trigger));
   }

@@ -729,7 +729,6 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-view-controls > [data-backup-controls].active { visibility: visible; pointer-events: auto; }
 #remoteBackupControls, #backupSyncControls { display: flex; flex-direction: column; }
 #remoteBackupControls .remote-status-wrap { flex: 1 1 auto; min-height: 0; }
-#remoteBackupControls .remote-auto-upload-help { margin: 4px 0 0; color: #71849e; font-size: 10px; line-height: 1.45; }
 #remoteBackupControls .remote-toolbar { flex: 0 0 auto; margin-bottom: 0; }
 #remotePolicy.remote-policy-warning { color: #8b5b14; background: #fff3d9; }
 #backupSyncControls .backup-sync-status { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 0; margin-bottom: 10px; padding: 20px; font-size: 14px; text-align: center; }
@@ -798,6 +797,11 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-status { display: contents; }
 .backup-protection-card { display: flex; flex-direction: column; justify-content: center; gap: 4px; overflow: visible; }
 .backup-protection-card > small { margin-bottom: 0; }
+.remote-protection-heading { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.remote-protection-heading > small { margin: 0; }
+.backup-info-button { display: grid; flex: 0 0 auto; place-items: center; width: 18px; height: 18px; padding: 0 0 1px; border: 1px solid #9eb9df; border-radius: 50%; color: #28589f; background: white; cursor: pointer; font: 800 11px/1 Arial,sans-serif; transition: color .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease; }
+.backup-info-button:hover { color: #1d4ed8; border-color: #78a5e8; background: #eaf3ff; box-shadow: 0 3px 8px rgba(37,99,235,.16); }
+.backup-info-button:focus-visible { outline: 3px solid rgba(37,99,235,.24); outline-offset: 2px; }
 .backup-status-card { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7faff; }
 .backup-status-card small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
 .backup-status-card strong { display: block; overflow: hidden; color: #30476a; font-size: 18px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
@@ -858,6 +862,14 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-item[data-corrupt="true"] { border-color: #efb6be; background: #fff9fa; }
 .backup-item[data-corrupt="true"] .backup-restore { pointer-events: none; opacity: .45; }
 .remote-backup-modal { width: min(820px, calc(100% - 32px)); }
+.remote-protection-help-modal { width: min(620px, calc(100% - 32px)); }
+.remote-protection-help-modal .modal-copy { margin: -4px 0 13px; }
+.remote-protection-help-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-bottom: 12px; }
+.remote-protection-help-list article { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7faff; }
+.remote-protection-help-list article:last-child { grid-column: 1 / -1; }
+.remote-protection-help-list strong { color: #30476a; font-size: 12px; }
+.remote-protection-help-list p { margin: 4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.remote-protection-help-modal .connection-help { margin-bottom: 10px; }
 .remote-backup-modal[open] > form { overflow-y: auto; }
 .remote-backup-modal > form > .remote-version-list { flex: 0 0 auto; min-height: 80px; overflow: visible; }
 .remote-intro { margin: -7px 0 12px; }
@@ -1032,7 +1044,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .backup-sync-choice:hover, .night-mode .backup-sync-choice:has(input:checked) { border-color: #5275a8; background: #203552; }
 .night-mode .backup-sync-choice-state { color: #86efac; background: #17372d; }
 .night-mode .backup-sync-selection-empty { border-color: #3b506f; }
-.night-mode #remoteBackupControls .remote-auto-upload-help { color: #9fb2cb; }
+.night-mode .backup-info-button { color: #bfdbfe; border-color: #5275a8; background: #203552; }
+.night-mode .backup-info-button:hover { color: white; border-color: #6d94ca; background: #29466d; }
+.night-mode .remote-protection-help-list article { border-color: #3b506f; background: #1b2637; }
+.night-mode .remote-protection-help-list strong { color: #dbeafe; }
 .night-mode .remote-config { border-color: #3b506f; background: #18283c; }
 .night-mode .remote-config[open] summary { border-color: #3b506f; }
 .night-mode .remote-config summary { color: #dbeafe; }
@@ -1111,6 +1126,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .remote-config-grid .remote-wide { grid-column: auto; }
   .remote-config-actions { grid-template-columns: 1fr; }
   .remote-config-actions span { display: none; }
+  .remote-protection-help-list { grid-template-columns: 1fr; }
+  .remote-protection-help-list article:last-child { grid-column: auto; }
   body { overflow: hidden; }
   .app-shell { grid-template-rows: 58px minmax(0,1fr) 60px; }
   .topbar { grid-template-columns: auto 1fr auto; height: 58px; padding: 0 12px; }

@@ -275,14 +275,14 @@
         </section>
         <section id="remoteBackupControls" data-backup-controls="remote" aria-hidden="true" inert>
           <div class="backup-status-wrap remote-status-wrap">
-            <div id="remoteProtectionCard" class="backup-status-card backup-protection-card"><small data-i18n="remote.protection">远程保护</small><div class="backup-toggle-controls remote-quick-controls">
+            <div id="remoteProtectionCard" class="backup-status-card backup-protection-card"><div class="remote-protection-heading"><small data-i18n="remote.protection">远程保护</small><button id="remoteProtectionHelpButton" class="backup-info-button" type="button" aria-label="查看远程保护说明" title="查看远程保护说明">!</button></div><div class="backup-toggle-controls remote-quick-controls">
               <label id="remoteScheduledUploadToggle" class="backup-toggle"><input id="remoteScheduledUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.scheduledShort">定时</span></label>
               <button id="remoteIntervalChip" class="backup-interval-chip" type="button" hidden></button>
               <label id="remoteChangeUploadToggle" class="backup-toggle"><input id="remoteChangeUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.changeShort">修改</span></label>
               <label id="remoteExitUploadToggle" class="backup-toggle"><input id="remoteExitUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.exitShort">退出</span></label>
               <label id="remoteStartupUploadToggle" class="backup-toggle"><input id="remoteStartupUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.startupShort">启动</span></label>
               <label id="remoteImportUploadToggle" class="backup-toggle"><input id="remoteImportUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.importShort">导入前</span></label>
-            </div><p id="remoteAutoUploadHelp" class="remote-auto-upload-help" data-i18n="remote.autoUploadHelp">五种触发方式互相独立，只上传当时的工作库状态，不会自动同步本地备份列表；相同内容会跳过。</p></div>
+            </div></div>
             <div id="remoteSummary" class="backup-status" aria-live="polite"></div>
           </div>
           <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
@@ -332,6 +332,22 @@
         <div class="backup-sync-selection-toolbar"><span id="backupSyncSelectionCount" data-i18n="remote.selectedNone">已选择 0 个</span><div><button id="selectAllSyncBackupsButton" class="secondary-button" type="button" data-i18n="remote.selectAll">全选未同步</button><button id="clearSyncBackupsButton" class="secondary-button" type="button" data-i18n="remote.clearSelection">清空</button></div></div>
         <div id="backupSyncSelectionList" class="backup-sync-selection-list"></div>
         <div class="modal-actions"><button class="secondary-button" value="cancel" type="submit" data-i18n="common.cancel">取消</button><button id="confirmBackupSyncSelectionButton" class="primary-button" type="button" data-i18n="remote.startSelectedSync">开始同步所选备份</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="remoteProtectionHelpDialog" class="modal remote-protection-help-modal">
+      <form method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">REMOTE PROTECTION</p><h2 data-i18n="remote.protectionHelpTitle">远程保护说明</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <p class="modal-copy" data-i18n="remote.protectionHelpIntro">五种触发方式相互独立，可按需要分别开启。每次触发都会加密上传当时的工作库状态；内容没有变化时会自动跳过。</p>
+        <div class="remote-protection-help-list">
+          <article><strong data-i18n="remote.scheduledUpload">定时上传</strong><p data-i18n="remote.scheduledUploadHint">按设定周期检查并加密上传当前工作库；内容没有变化时跳过。</p></article>
+          <article><strong data-i18n="remote.changeUpload">修改后上传</strong><p data-i18n="remote.changeUploadHint">作品修改保存并静默 2 秒后，加密上传当前工作库。</p></article>
+          <article><strong data-i18n="remote.exitUpload">退出时上传</strong><p data-i18n="remote.exitUploadHint">关闭桌面应用时，尝试加密上传退出前的工作库状态。</p></article>
+          <article><strong data-i18n="remote.startupUpload">启动时上传</strong><p data-i18n="remote.startupUploadHint">每次启动桌面应用后，加密上传当前工作库状态。</p></article>
+          <article><strong data-i18n="remote.importUpload">导入前上传</strong><p data-i18n="remote.importUploadHint">导入作品、章节或故事地图前，加密上传导入前的工作库状态。</p></article>
+        </div>
+        <p class="connection-help" data-i18n="remote.protectionHelpFooter">这些开关只负责上传当前工作库，不会自动同步“本地备份”列表；远程版本冲突时会暂停自动覆盖，等待你手动处理。</p>
+        <div class="modal-actions"><button class="primary-button" value="cancel" type="submit" data-i18n="remote.closeHelp">知道了</button></div>
       </form>
     </dialog>
 
