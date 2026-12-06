@@ -307,6 +307,10 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertEqual(repeated.status_code, 200, repeated.text)
         self.assertEqual(repeated.json()["result"]["uploaded"], 0)
         self.assertEqual(len(a.get("/api/remote/versions").json()["versions"]), 2)
+        reverse = a.post("/api/remote/sync-remote")
+        self.assertEqual(reverse.status_code, 200, reverse.text)
+        self.assertEqual(reverse.json()["result"]["downloaded"], 0)
+        self.assertEqual(len(a.get("/api/backups").json()["backups"]), 2)
 
         self.assertEqual(a.delete(f"/api/backups/{first['id']}").status_code, 204)
         reconciled = a.post("/api/remote/sync-local")
@@ -314,6 +318,35 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertEqual(reconciled.json()["result"]["removed"], 1)
         remaining = a.get("/api/remote/versions").json()["versions"]
         self.assertEqual([item["source_snapshot_id"] for item in remaining], [second["id"]])
+
+    def test_syncs_every_remote_backup_to_a_new_device_with_progress(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        a.post("/api/projects", json={"title": "服务器同步第一版"})
+        a.post("/api/backups", json={"label": "远程开篇"})
+        a.post("/api/projects", json={"title": "服务器同步第二版"})
+        a.post("/api/backups", json={"label": "远程第二章"})
+        self.assertEqual(a.post("/api/remote/sync-local").status_code, 200)
+
+        b = self.use("B")
+        self.assertEqual(self.configure(b, "B").status_code, 200)
+        synced = b.post("/api/remote/sync-remote")
+        self.assertEqual(synced.status_code, 200, synced.text)
+        self.assertEqual(synced.json()["result"]["remote_count"], 2)
+        self.assertEqual(synced.json()["result"]["downloaded"], 2)
+        backups = b.get("/api/backups").json()["backups"]
+        self.assertEqual({item["label"] for item in backups}, {"远程开篇", "远程第二章"})
+        self.assertEqual(len({item["remote_version_id"] for item in backups}), 2)
+        progress = b.get("/api/remote/sync-local/progress").json()
+        self.assertEqual(progress["direction"], "to_local")
+        self.assertEqual(progress["phase"], "done")
+        self.assertEqual(progress["completed"], 2)
+        self.assertEqual(progress["total"], 2)
+
+        repeated = b.post("/api/remote/sync-remote")
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertEqual(repeated.json()["result"]["downloaded"], 0)
+        self.assertEqual(len(b.get("/api/backups").json()["backups"]), 2)
 
     def test_legacy_passphrase_check_no_longer_blocks_api_key_setup(self):
         import urllib.request

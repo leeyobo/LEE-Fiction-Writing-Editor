@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v109-backup-sync-progress";
+const DESKTOP_ASSET_BUILD = "v110-two-way-backup-progress";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -584,7 +584,7 @@ function renderBackups() {
       : `${item.project_count} 部作品 · ${item.chapter_count} 章 · ${item.map_count} 张地图`;
     return `<article class="backup-item" data-backup-id="${escapeHtml(item.id)}" data-corrupt="${!item.integrity_ok}">
       <div class="backup-item-main"><div class="backup-item-heading"><span class="backup-reason" data-reason="${escapeHtml(item.reason)}">${escapeHtml(backupReasonLabel(item.reason))}</span><strong title="${escapeHtml(label)}">${escapeHtml(label)}</strong></div>
-      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span><span>${escapeHtml(counts)}</span><span>${escapeHtml(formatFileSize(item.size_bytes))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
+      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.source_created_at || item.created_at))}</span><span>${escapeHtml(counts)}</span><span>${escapeHtml(formatFileSize(item.size_bytes))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
       <div class="backup-item-actions"><button class="backup-restore" data-backup-action="restore" type="button">${escapeHtml(tr("恢复"))}</button><button data-backup-action="download" type="button">${escapeHtml(tr("下载"))}</button><button class="backup-delete" data-backup-action="delete" type="button">${escapeHtml(tr("删除"))}</button></div>
     </article>`;
   }).join("");
@@ -885,7 +885,10 @@ function renderLocalMirrorProgress(progress = {}) {
   const total = Math.max(0, Number(progress.total) || 0);
   const completed = Math.max(0, Math.min(total, Number(progress.completed) || 0));
   const percent = total ? Math.round((completed / total) * 100) : 0;
-  let label = t("remote.syncProgressPreparing", {}, "正在准备同步…");
+  const toLocal = progress.direction === "to_local";
+  let label = toLocal
+    ? t("remote.syncProgressPreparingDownload", {}, "正在读取服务器备份…")
+    : t("remote.syncProgressPreparing", {}, "正在准备同步…");
   if (progress.phase === "uploading") {
     const current = Math.min(total, completed + 1);
     label = t("remote.syncProgressUploading", {
@@ -893,10 +896,19 @@ function renderLocalMirrorProgress(progress = {}) {
       total,
       name: progress.current_label || "",
     }, `正在同步 ${current} / ${total}：${progress.current_label || ""}`);
+  } else if (progress.phase === "downloading") {
+    const current = Math.min(total, completed + 1);
+    label = t("remote.syncProgressDownloading", {
+      current,
+      total,
+      name: progress.current_label || "",
+    }, `正在下载 ${current} / ${total}：${progress.current_label || ""}`);
   } else if (progress.phase === "finalizing") {
     label = t("remote.syncProgressFinalizing", {}, "正在核对服务器版本…");
   } else if (progress.phase === "done") {
-    label = t("remote.syncProgressDone", {}, "全部本地备份同步完成");
+    label = toLocal
+      ? t("remote.syncProgressDownloadDone", {}, "全部服务器备份已同步到本地")
+      : t("remote.syncProgressDone", {}, "全部本地备份同步完成");
   } else if (progress.phase === "error") {
     label = t("remote.syncProgressFailed", {}, "同步未完成");
   }
@@ -925,7 +937,7 @@ async function syncLocalToRemote() {
   }
   const button = $("#syncLocalToRemoteButton");
   button.disabled = true;
-  renderLocalMirrorProgress({ phase: "preparing", completed: 0, total: state.backups?.length || 0 });
+  renderLocalMirrorProgress({ direction: "to_remote", phase: "preparing", completed: 0, total: state.backups?.length || 0 });
   let progressRequestActive = false;
   const pollProgress = async () => {
     if (progressRequestActive) return;
@@ -944,7 +956,7 @@ async function syncLocalToRemote() {
     await pollProgress();
     await loadRemoteBackup();
     const result = response.result || {};
-    renderLocalMirrorProgress({ phase: "done", completed: result.local_count || 0, total: result.local_count || 0 });
+    renderLocalMirrorProgress({ direction: "to_remote", phase: "done", completed: result.local_count || 0, total: result.local_count || 0 });
     window.setTimeout(() => { $("#backupSyncProgress").hidden = true; }, 1600);
     toast(result.conflict
       ? t("remote.uploadConflict", {}, "已保留冲突版本，请选择处理方式")
@@ -971,17 +983,45 @@ async function syncRemoteToLocal() {
     openRemoteConfig();
     return;
   }
-  const version = latestRemoteHead();
-  if (!version) return;
+  if (!state.remoteVersions?.length) return;
   const button = $("#syncRemoteToLocalButton");
   button.disabled = true;
+  renderLocalMirrorProgress({ direction: "to_local", phase: "preparing", completed: 0, total: state.remoteVersions.length });
+  let progressRequestActive = false;
+  const pollProgress = async () => {
+    if (progressRequestActive) return;
+    progressRequestActive = true;
+    try { await refreshLocalMirrorProgress(); }
+    catch (_error) { /* The main sync request reports actionable errors. */ }
+    finally { progressRequestActive = false; }
+  };
+  const progressTimer = window.setInterval(pollProgress, 350);
   try {
-    await api(`/api/remote/versions/${encodeURIComponent(version.id)}/download`, { method: "POST", body: "{}" });
+    const response = await api("/api/remote/sync-remote", { method: "POST", body: "{}" });
+    await pollProgress();
     await loadBackups();
-    showBackupView("local");
-    toast(t("remote.syncedToLocal", {}, "服务器版本已下载到本地备份，可预览后恢复"));
-  } catch (error) { toast(error.message); }
-  finally { button.disabled = false; renderBackupSync(); }
+    const result = response.result || {};
+    renderLocalMirrorProgress({ direction: "to_local", phase: "done", completed: result.remote_count || 0, total: result.remote_count || 0 });
+    window.setTimeout(() => {
+      $("#backupSyncProgress").hidden = true;
+      showBackupView("local");
+    }, 1600);
+    toast(t("remote.syncedAllToLocal", {
+      count: result.remote_count || 0,
+      downloaded: result.downloaded || 0,
+    }, `已对账 ${result.remote_count || 0} 个服务器备份，新下载 ${result.downloaded || 0} 个`));
+  } catch (error) {
+    let progress = { direction: "to_local", phase: "error", completed: 0, total: state.remoteVersions.length };
+    try { progress = { ...await refreshLocalMirrorProgress(), direction: "to_local", phase: "error" }; }
+    catch (_progressError) { /* Keep the local fallback progress state. */ }
+    renderLocalMirrorProgress(progress);
+    window.setTimeout(() => { $("#backupSyncProgress").hidden = true; }, 2400);
+    toast(error.message);
+  } finally {
+    window.clearInterval(progressTimer);
+    button.disabled = false;
+    renderBackupSync();
+  }
 }
 
 async function deleteRemoteVersion(versionId) {
@@ -1149,7 +1189,7 @@ function renderRecoveryList() {
       const label = item.label || backupReasonLabel(item.reason);
       return `<article class="backup-item" data-backup-id="${escapeHtml(item.id)}" data-corrupt="${!item.integrity_ok}">
         <div class="backup-item-main"><div class="backup-item-heading"><span class="backup-reason" data-reason="${escapeHtml(item.reason)}">${escapeHtml(backupReasonLabel(item.reason))}</span><strong title="${escapeHtml(label)}">${escapeHtml(label)}</strong></div>
-        <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
+        <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.source_created_at || item.created_at))}</span>${item.integrity_ok ? "" : `<span>${escapeHtml(tr("完整性检查失败"))}</span>`}</div></div>
         <div class="backup-item-actions"><button class="backup-restore" data-backup-action="restore" type="button"${item.integrity_ok ? "" : " disabled"}>${escapeHtml(tr("恢复"))}</button></div>
       </article>`;
     }).join("")

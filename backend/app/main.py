@@ -56,6 +56,7 @@ BACKUP_TRIGGER_LOCK = threading.Lock()
 REMOTE_MIRROR_PROGRESS_LOCK = threading.Lock()
 REMOTE_MIRROR_PROGRESS = {
     "running": False,
+    "direction": "",
     "phase": "idle",
     "completed": 0,
     "total": 0,
@@ -1580,6 +1581,7 @@ def remote_sync_local_backups():
     succeeded = False
     set_remote_mirror_progress(
         running=True,
+        direction="to_remote",
         phase="preparing",
         completed=0,
         total=len(snapshots),
@@ -1720,17 +1722,14 @@ def remote_sync_local_progress():
     return remote_mirror_progress()
 
 
-@app.post("/api/remote/versions/{version_id}/download", status_code=201, dependencies=[Depends(authorize)])
-def remote_download(version_id: str):
-    """Fetch a remote version into the local backup list; restoring stays a separate, confirmed step."""
-    remote_guard()
+def import_remote_version_as_snapshot(version_id: str) -> dict:
     handle, temporary_name = tempfile.mkstemp(suffix=".leeproj")
     os.close(handle)
     temporary_path = Path(temporary_name)
     try:
         meta = remote_sync.download_version_package(DATABASE_PATH, version_id, temporary_path)
         label = str(meta.get("label") or "").strip() or f"远程：{meta.get('device_name') or '未知设备'} · {str(meta.get('created_at', ''))[:16].replace('T', ' ')}"
-        snapshot = import_package_as_snapshot(
+        return import_package_as_snapshot(
             DATABASE_PATH,
             DB_LOCK,
             temporary_path,
@@ -1742,12 +1741,108 @@ def remote_download(version_id: str):
                 "remote_device_name": meta.get("device_name") or "",
             },
         )
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/remote/sync-remote", dependencies=[Depends(authorize)])
+def remote_sync_all_to_local():
+    """Download every remote version that is not already represented locally."""
+    remote_guard()
+    succeeded = False
+    versions: list[dict] = []
+    set_remote_mirror_progress(
+        running=True,
+        direction="to_local",
+        phase="preparing",
+        completed=0,
+        total=0,
+        current_label="",
+    )
+    try:
+        versions = remote_sync.list_versions(DATABASE_PATH)
+        set_remote_mirror_progress(total=len(versions))
+        snapshots = list_snapshots(DATABASE_PATH)
+        local_by_id = {item["id"]: item for item in snapshots}
+        local_remote_ids = {
+            str(item.get("remote_version_id") or "") for item in snapshots
+            if item.get("remote_version_id")
+        }
+        represented: set[str] = set()
+        for version in versions:
+            version_id = str(version.get("id") or "")
+            if version_id in local_remote_ids:
+                represented.add(version_id)
+                continue
+            source_id = str(version.get("source_snapshot_id") or "")
+            local = local_by_id.get(source_id)
+            if not local:
+                continue
+            content_hash = str(version.get("content_sha256") or "")
+            if not content_hash or leeproj.sha256_file(snapshot_file(DATABASE_PATH, source_id)) == content_hash:
+                represented.add(version_id)
+
+        missing_count = len(versions) - len(represented)
+        max_backups = int(get_backup_settings(DATABASE_PATH).get("max_backups") or 0)
+        required_count = len(snapshots) + missing_count
+        if max_backups > 0 and required_count > max_backups:
+            raise coded_error(
+                409,
+                "LOCAL_KEEP_TOO_SMALL",
+                "本地备份上限不足以保存全部服务器版本，请先调大本地最大备份数量",
+                {"required_count": required_count, "max_backups": max_backups},
+            )
+
+        downloaded: list[str] = []
+        skipped: list[str] = []
+        for index, version in enumerate(reversed(versions)):
+            version_id = str(version.get("id") or "")
+            set_remote_mirror_progress(
+                phase="downloading",
+                completed=index,
+                current_label=version.get("label") or version.get("device_name") or version_id,
+            )
+            if version_id in represented:
+                skipped.append(version_id)
+                set_remote_mirror_progress(completed=index + 1)
+                continue
+            import_remote_version_as_snapshot(version_id)
+            downloaded.append(version_id)
+            set_remote_mirror_progress(completed=index + 1)
+
+        set_remote_mirror_progress(phase="finalizing", current_label="")
+        prune_snapshots(DATABASE_PATH)
+        succeeded = True
+        return {
+            **remote_status_payload(),
+            "result": {
+                "remote_count": len(versions),
+                "downloaded": len(downloaded),
+                "skipped": len(skipped),
+            },
+        }
+    except (remote_sync.RemoteError, leeproj.PackageError) as error:
+        raise remote_http(error) from error
+    finally:
+        set_remote_mirror_progress(
+            running=False,
+            direction="to_local",
+            phase="done" if succeeded else "error",
+            completed=len(versions) if succeeded else remote_mirror_progress()["completed"],
+            current_label="",
+        )
+
+
+@app.post("/api/remote/versions/{version_id}/download", status_code=201, dependencies=[Depends(authorize)])
+def remote_download(version_id: str):
+    """Fetch a remote version into the local backup list; restoring stays a separate, confirmed step."""
+    remote_guard()
+    try:
+        snapshot = import_remote_version_as_snapshot(version_id)
         prune_snapshots(DATABASE_PATH)
         return snapshot
     except (remote_sync.RemoteError, leeproj.PackageError) as error:
         raise remote_http(error) from error
-    finally:
-        temporary_path.unlink(missing_ok=True)
 
 
 @app.delete("/api/remote/versions/{version_id}", status_code=204, dependencies=[Depends(authorize)])
