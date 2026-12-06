@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v103-visible-backup-list";
+const DESKTOP_ASSET_BUILD = "v104-stable-backup-tabs";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -644,7 +644,12 @@ function showBackupView(view) {
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   }
-  $("#localBackupControls").hidden = state.backupView !== "local";
+  for (const controls of $$("[data-backup-controls]")) {
+    const active = controls.dataset.backupControls === state.backupView;
+    controls.classList.toggle("active", active);
+    controls.setAttribute("aria-hidden", String(!active));
+    controls.toggleAttribute("inert", !active);
+  }
   $("#localBackupPane").hidden = state.backupView !== "local";
   $("#remoteBackupPane").hidden = state.backupView !== "remote";
   $("#backupSyncPane").hidden = state.backupView !== "sync";
@@ -757,6 +762,7 @@ async function loadRemoteBackup() {
   state.backupInfo = local;
   state.backups = local.backups || [];
   state.remoteVersions = [];
+  renderBackups();
   renderRemoteBackup();
   if (remote.config?.configured) {
     const result = await api("/api/remote/versions");

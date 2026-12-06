@@ -256,7 +256,8 @@
     <dialog id="backupDialog" class="modal backup-modal">
       <form method="dialog">
         <div class="modal-heading backup-center-heading"><div><p id="backupCenterEyebrow" class="eyebrow">BACKUP CENTER</p><h2 data-i18n="backups.title">备份与恢复</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
-        <section id="localBackupControls">
+        <div class="backup-view-controls">
+        <section id="localBackupControls" class="active" data-backup-controls="local">
           <div class="backup-status-wrap">
             <div id="backupProtectionCard" class="backup-status-card backup-protection-card"><small>自动保护</small><div id="backupToggleControls" class="backup-toggle-controls">
               <label id="scheduledBackupToggle" class="backup-toggle"><input id="automaticBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.scheduledShort">定时</span></label>
@@ -272,6 +273,14 @@
           <div class="backup-location"><span data-i18n="backups.location">当前备份位置</span><code id="backupDirectoryPath">—</code></div>
           <p id="backupPolicy" class="backup-policy" data-i18n="backups.policy">保护快照不受开关影响</p>
         </section>
+        <section id="remoteBackupControls" data-backup-controls="remote" aria-hidden="true" inert>
+          <div id="remoteSummary" class="remote-summary" aria-live="polite"></div>
+          <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+        </section>
+        <section id="backupSyncControls" data-backup-controls="sync" aria-hidden="true" inert>
+          <div id="backupSyncStatus" class="backup-sync-status" aria-live="polite"></div>
+        </section>
+        </div>
         <nav class="backup-source-tabs" role="tablist" aria-label="备份来源">
           <button class="active" type="button" role="tab" aria-controls="localBackupPane" data-backup-view="local" data-i18n="backups.localTab">本地备份</button>
           <button type="button" role="tab" aria-controls="remoteBackupPane" data-backup-view="remote" data-i18n="backups.remoteTab">服务器备份</button>
@@ -281,17 +290,14 @@
           <div id="backupList" class="backup-list"></div>
         </section>
         <section id="remoteBackupPane" class="backup-pane" role="tabpanel" hidden>
-          <div id="remoteSummary" class="remote-summary" aria-live="polite"></div>
           <section id="remoteConflictCard" class="remote-conflict" hidden>
             <strong data-i18n="remote.conflictTitle">检测到多设备修改</strong>
             <p data-i18n="remote.conflictHint">远程最新版与本机基线不同，本机上传已保存为冲突版本，没有覆盖任何一方。</p>
             <div class="remote-conflict-actions"><button id="keepBothRemoteButton" class="primary-button" type="button" data-i18n="remote.keepBoth">保留两边并生成冲突副本</button><button id="overwriteRemoteButton" class="danger-inline" type="button" data-i18n="remote.overwrite">用本机版本覆盖远程最新版</button></div>
           </section>
-          <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
           <div id="remoteVersionList" class="backup-list remote-version-list"></div>
         </section>
         <section id="backupSyncPane" class="backup-pane" role="tabpanel" hidden>
-          <div id="backupSyncStatus" class="backup-sync-status" aria-live="polite"></div>
           <div class="backup-sync-flow">
             <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">本地备份到服务器</button></article>
             <div class="backup-sync-arrows" aria-hidden="true"><span>→</span><span>←</span></div>

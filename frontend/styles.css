@@ -697,6 +697,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-modal[open] > form > .backup-pane { flex: 1 1 0; min-height: 0; }
 .backup-modal > form > .backup-list { flex: 1 1 auto; min-height: 80px; overflow-y: auto; padding-right: 4px; }
 .backup-center-heading { margin-bottom: 11px; }
+.backup-view-controls { position: relative; flex: 0 0 auto; }
+.backup-view-controls > [data-backup-controls] { min-width: 0; visibility: hidden; pointer-events: none; }
+.backup-view-controls > [data-backup-controls]:not(#localBackupControls) { position: absolute; inset: 0; }
+.backup-view-controls > [data-backup-controls].active { visibility: visible; pointer-events: auto; }
 .backup-source-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: #f3f7fc; }
 .backup-source-tabs button { min-width: 0; padding: 8px 11px; border: 0; border-radius: 8px; color: #617590; background: transparent; cursor: pointer; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .backup-source-tabs button:hover { color: #28589f; background: #e8f1ff; }
