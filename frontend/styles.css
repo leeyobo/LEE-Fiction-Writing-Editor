@@ -727,6 +727,13 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-view-controls > [data-backup-controls] { min-width: 0; visibility: hidden; pointer-events: none; }
 .backup-view-controls > [data-backup-controls]:not(#localBackupControls) { position: absolute; inset: 0; }
 .backup-view-controls > [data-backup-controls].active { visibility: visible; pointer-events: auto; }
+#remoteBackupControls, #backupSyncControls { display: flex; flex-direction: column; }
+#remoteBackupControls .remote-status-wrap { flex: 1 1 auto; min-height: 0; }
+#remoteBackupControls .remote-quick-controls { grid-template-columns: 1fr; }
+#remoteBackupControls #remoteIntervalChip { grid-column: 1; justify-self: stretch; text-align: center; }
+#remoteBackupControls .remote-toolbar { flex: 0 0 auto; margin-bottom: 0; }
+#remotePolicy.remote-policy-warning { color: #8b5b14; background: #fff3d9; }
+#backupSyncControls .backup-sync-status { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 0; margin-bottom: 10px; padding: 20px; font-size: 14px; text-align: center; }
 .backup-source-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: #f3f7fc; }
 .backup-source-tabs button { min-width: 0; padding: 8px 11px; border: 0; border-radius: 8px; color: #617590; background: transparent; cursor: pointer; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .backup-source-tabs button:hover { color: #28589f; background: #e8f1ff; }
@@ -831,10 +838,6 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .remote-backup-modal[open] > form { overflow-y: auto; }
 .remote-backup-modal > form > .remote-version-list { flex: 0 0 auto; min-height: 80px; overflow: visible; }
 .remote-intro { margin: -7px 0 12px; }
-.remote-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 10px; }
-.remote-summary .backup-status-card strong { font-size: 13px; }
-.remote-summary .remote-error { grid-column: 1 / -1; border-color: #efc46e; background: #fff8e7; }
-.remote-summary .remote-error strong { color: #8b5b14; font-size: 12px; white-space: normal; }
 .remote-conflict { margin-bottom: 10px; padding: 13px; border: 1px solid #efc46e; border-radius: 11px; background: #fff8e7; }
 .remote-conflict > strong { color: #85560e; font-size: 13px; }
 .remote-conflict p { margin: 5px 0 10px; color: #715b36; font-size: 11px; line-height: 1.55; }
@@ -997,8 +1000,9 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .remote-config { border-color: #3b506f; background: #18283c; }
 .night-mode .remote-config[open] summary { border-color: #3b506f; }
 .night-mode .remote-config summary { color: #dbeafe; }
-.night-mode .remote-conflict, .night-mode .remote-summary .remote-error { border-color: #765a2a; background: #352b1d; }
-.night-mode .remote-conflict > strong, .night-mode .remote-summary .remote-error strong { color: #f6ce83; }
+.night-mode .remote-conflict { border-color: #765a2a; background: #352b1d; }
+.night-mode .remote-conflict > strong { color: #f6ce83; }
+.night-mode #remotePolicy.remote-policy-warning { color: #f6ce83; background: #352b1d; }
 .night-mode .remote-conflict p { color: #d6c29d; }
 .night-mode .automatic-backup-period { color: #dbeafe; border-color: #3b506f; background: #1e2a3e; }
 .night-mode .automatic-backup-period input, .night-mode .automatic-backup-period select { color: #dbeafe; border-color: #3b506f; background: #172235; }
@@ -1067,7 +1071,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .backup-toolbar #refreshBackupsButton { margin-left: 0; }
   .automatic-backup-period { flex-wrap: wrap; }
   .automatic-backup-next { flex: 1 1 100%; margin-left: 0; }
-  .remote-summary, .remote-config-grid { grid-template-columns: 1fr; }
+  .remote-config-grid { grid-template-columns: 1fr; }
   .remote-config-grid .remote-wide { grid-column: auto; }
   .remote-config-actions { grid-template-columns: 1fr; }
   .remote-config-actions span { display: none; }

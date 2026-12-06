@@ -274,8 +274,16 @@
           <p id="backupPolicy" class="backup-policy" data-i18n="backups.policy">保护快照不受开关影响</p>
         </section>
         <section id="remoteBackupControls" data-backup-controls="remote" aria-hidden="true" inert>
-          <div id="remoteSummary" class="remote-summary" aria-live="polite"></div>
+          <div class="backup-status-wrap remote-status-wrap">
+            <div id="remoteProtectionCard" class="backup-status-card backup-protection-card"><small data-i18n="remote.protection">远程保护</small><div class="backup-toggle-controls remote-quick-controls">
+              <label id="remoteAutoUploadQuickToggle" class="backup-toggle"><input id="remoteAutoUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="remote.autoUploadShort">自动上传</span></label>
+              <button id="remoteIntervalChip" class="backup-interval-chip" type="button"></button>
+            </div></div>
+            <div id="remoteSummary" class="backup-status" aria-live="polite"></div>
+          </div>
           <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+          <div class="backup-location"><span data-i18n="remote.serverUrl">服务器地址</span><code id="remoteServerPath">—</code></div>
+          <p id="remotePolicy" class="backup-policy"></p>
         </section>
         <section id="backupSyncControls" data-backup-controls="sync" aria-hidden="true" inert>
           <div id="backupSyncStatus" class="backup-sync-status" aria-live="polite"></div>

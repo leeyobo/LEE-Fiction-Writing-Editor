@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v105-unified-action-buttons";
+const DESKTOP_ASSET_BUILD = "v107-local-style-remote-backup";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -655,11 +655,12 @@ function showBackupView(view) {
   $("#backupSyncPane").hidden = state.backupView !== "sync";
 }
 
-function openRemoteConfig() {
+function openRemoteConfig(focusSelector = "#remoteServerUrl") {
   if (!isDesktopRuntime()) return;
+  if (typeof focusSelector !== "string") focusSelector = "#remoteServerUrl";
   renderRemoteBackup();
   if (!$("#remoteBackupDialog").open) $("#remoteBackupDialog").showModal();
-  window.setTimeout(() => $("#remoteServerUrl")?.focus(), 0);
+  window.setTimeout(() => $(focusSelector)?.focus(), 0);
 }
 
 async function setBackupView(view, { promptForConfig = true } = {}) {
@@ -686,16 +687,30 @@ function remoteStatusLabel(status) {
 function renderRemoteBackup() {
   const info = state.remoteInfo || {};
   const config = info.config || {};
-  const latestLocal = state.backups?.[0];
-  const latestRemote = state.remoteVersions?.[0];
-  const connection = config.configured
-    ? t("remote.configured", {}, "已配置")
-    : t("remote.notConfigured", {}, "尚未配置");
+  const versions = state.remoteVersions || [];
+  const latestRemote = latestRemoteHead();
+  const configured = Boolean(config.configured);
+  const intervalMinutes = Number(config.interval_minutes) || 30;
+  const keepVersions = Number(config.keep_versions) || 20;
   $("#remoteSummary").innerHTML = `
-    <div class="backup-status-card"><small>${escapeHtml(t("remote.connection", {}, "远程保管库"))}</small><strong>${escapeHtml(connection)}</strong></div>
-    <div class="backup-status-card"><small>${escapeHtml(t("remote.lastLocal", {}, "上次本地备份"))}</small><strong>${latestLocal ? escapeHtml(formatBackupDate(latestLocal.created_at)) : "—"}</strong></div>
-    <div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${latestRemote?.created_at || info.last_upload_at ? escapeHtml(formatBackupDate(latestRemote?.created_at || info.last_upload_at)) : "—"}</strong></div>
-    ${info.last_error ? `<div class="backup-status-card remote-error"><small>${escapeHtml(t("remote.lastError", {}, "最近错误"))}</small><strong>${escapeHtml(info.last_error)}</strong></div>` : ""}`;
+    <div class="backup-status-card"><div class="backup-count-head"><small>${escapeHtml(t("remote.versionCount", {}, "远程版本"))}</small><button id="remoteVersionLimitButton" class="backup-limit-button" type="button">${escapeHtml(t("remote.keepVersionsShort", {}, "保留版本数"))}</button></div><strong>${versions.length}<span class="backup-count-max"> / ${keepVersions}</span></strong></div>
+    <div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${latestRemote?.created_at || info.last_upload_at ? escapeHtml(formatBackupDate(latestRemote?.created_at || info.last_upload_at)) : "—"}</strong></div>`;
+  $("#remoteAutoUploadQuick").checked = config.auto_upload !== false;
+  $("#remoteAutoUploadQuick").disabled = !configured;
+  $("#remoteAutoUploadQuickToggle").dataset.enabled = String(configured && config.auto_upload !== false);
+  $("#remoteIntervalChip").textContent = configured
+    ? t("remote.intervalChip", { minutes: intervalMinutes }, `每 ${intervalMinutes} 分钟`)
+    : t("remote.configureInterval", {}, "设置上传周期");
+  const serverPath = config.server_url || t("remote.notConfigured", {}, "尚未配置");
+  $("#remoteServerPath").textContent = serverPath;
+  $("#remoteServerPath").title = serverPath;
+  const remotePolicy = $("#remotePolicy");
+  remotePolicy.className = `backup-policy${info.last_error ? " remote-policy-warning" : ""}`;
+  remotePolicy.textContent = info.last_error
+    ? t("remote.policyError", { error: info.last_error }, `最近错误：${info.last_error}`)
+    : configured
+      ? t("remote.policyActive", { minutes: intervalMinutes, count: keepVersions }, `API Key 加密 · 每 ${intervalMinutes} 分钟检查上传 · 保留 ${keepVersions} 个版本`)
+      : t("remote.policyInactive", {}, "配置服务器和 API Key 后，可自动上传加密备份。明文作品不会发送到服务器。");
   $("#remoteConflictCard").hidden = !info.conflict;
   $("#remoteServerUrl").value = config.server_url || "";
   $("#remoteDeviceName").value = config.device_name || "";
@@ -706,10 +721,9 @@ function renderRemoteBackup() {
   $("#remoteApiKey").placeholder = config.has_api_key
     ? t("remote.secretKept", {}, "已保存；留空保持不变")
     : t("remote.apiKeyRequired", {}, "首次配置必须填写服务器 API Key");
-  $("#uploadRemoteButton").disabled = !config.configured || Boolean(info.conflict);
-  $("#clearRemoteConfigButton").disabled = !config.configured;
+  $("#uploadRemoteButton").disabled = !configured || Boolean(info.conflict);
+  $("#clearRemoteConfigButton").disabled = !configured;
 
-  const versions = state.remoteVersions || [];
   $("#remoteVersionList").innerHTML = versions.length
     ? versions.map(item => `<article class="backup-item${item.is_last_synced ? " remote-version-current" : ""}" data-remote-version-id="${escapeHtml(item.id)}">
       <div class="backup-item-main"><div class="backup-item-heading"><span class="remote-version-status" data-status="${escapeHtml(item.status)}">${escapeHtml(remoteStatusLabel(item.status))}</span><strong>${escapeHtml(item.device_name || t("common.unknown", {}, "未知设备"))}</strong></div>
@@ -756,7 +770,7 @@ function renderBackupSync() {
 }
 
 async function loadRemoteBackup() {
-  $("#remoteSummary").innerHTML = `<div class="backup-status-card"><small>${escapeHtml(t("remote.state", {}, "状态"))}</small><strong>${escapeHtml(t("remote.loading", {}, "正在读取远程备份…"))}</strong></div>`;
+  $("#remoteSummary").innerHTML = `<div class="backup-status-card"><small>${escapeHtml(t("remote.versionCount", {}, "远程版本"))}</small><strong>…</strong></div><div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${escapeHtml(t("remote.loading", {}, "正在读取…"))}</strong></div>`;
   const [remote, local] = await Promise.all([api("/api/remote"), api("/api/backups")]);
   state.remoteInfo = remote;
   state.backupInfo = local;
@@ -798,6 +812,32 @@ async function saveRemoteConfig() {
     toast(t("remote.connectionOk", {}, "远程保管库连接成功"));
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
+}
+
+async function saveRemoteAutoUploadQuick() {
+  const input = $("#remoteAutoUploadQuick");
+  if (!state.remoteInfo?.config?.configured) {
+    input.checked = false;
+    openRemoteConfig("#remoteServerUrl");
+    return;
+  }
+  const enabled = input.checked;
+  input.disabled = true;
+  try {
+    state.remoteInfo = await api("/api/remote/config", {
+      method: "PUT",
+      body: JSON.stringify({ auto_upload: enabled }),
+    });
+    renderRemoteBackup();
+    toast(enabled
+      ? t("remote.quickEnabled", {}, "远程自动上传已开启")
+      : t("remote.quickDisabled", {}, "远程自动上传已关闭"));
+  } catch (error) {
+    input.checked = !enabled;
+    toast(error.message);
+  } finally {
+    input.disabled = !state.remoteInfo?.config?.configured;
+  }
 }
 
 async function uploadRemoteBackup() {
@@ -5681,6 +5721,11 @@ function bindEvents() {
   });
   $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
   $("#configureRemoteButton")?.addEventListener("click", openRemoteConfig);
+  $("#remoteAutoUploadQuick")?.addEventListener("change", saveRemoteAutoUploadQuick);
+  $("#remoteIntervalChip")?.addEventListener("click", () => openRemoteConfig("#remoteInterval"));
+  $("#remoteSummary")?.addEventListener("click", event => {
+    if (event.target.closest("#remoteVersionLimitButton")) openRemoteConfig("#remoteKeepVersions");
+  });
   $("#saveRemoteConfigButton")?.addEventListener("click", saveRemoteConfig);
   $("#uploadRemoteButton")?.addEventListener("click", uploadRemoteBackup);
   $("#syncLocalToRemoteButton")?.addEventListener("click", syncLocalToRemote);
