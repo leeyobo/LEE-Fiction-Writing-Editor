@@ -348,6 +348,40 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertEqual(repeated.json()["result"]["downloaded"], 0)
         self.assertEqual(len(b.get("/api/backups").json()["backups"]), 2)
 
+    def test_selective_sync_preserves_remote_head_and_downloads_only_selected_versions(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        a.post("/api/projects", json={"title": "选择同步旧版"})
+        old = a.post("/api/backups", json={"label": "只同步旧版"}).json()
+        a.post("/api/projects", json={"title": "选择同步新版"})
+        new = a.post("/api/backups", json={"label": "先同步新版"}).json()
+
+        newest_first = a.post("/api/remote/sync-local", json={"snapshot_ids": [new["id"]]})
+        self.assertEqual(newest_first.status_code, 200, newest_first.text)
+        upload_progress = a.get("/api/remote/sync-local/progress").json()
+        self.assertEqual(upload_progress["total"], 1)
+        self.assertEqual(upload_progress["completed"], 1)
+        older_afterward = a.post("/api/remote/sync-local", json={"snapshot_ids": [old["id"]]})
+        self.assertEqual(older_afterward.status_code, 200, older_afterward.text)
+        versions = a.get("/api/remote/versions").json()["versions"]
+        head = next(item for item in versions if item["status"] == "head")
+        archived = next(item for item in versions if item["source_snapshot_id"] == old["id"])
+        self.assertEqual(head["source_snapshot_id"], new["id"])
+        self.assertTrue(archived["archived"])
+
+        b = self.use("B")
+        self.assertEqual(self.configure(b, "B").status_code, 200)
+        selected_version = next(item for item in versions if item["source_snapshot_id"] == old["id"])
+        downloaded = b.post("/api/remote/sync-remote", json={"version_ids": [selected_version["id"]]})
+        self.assertEqual(downloaded.status_code, 200, downloaded.text)
+        self.assertEqual(downloaded.json()["result"]["remote_count"], 1)
+        self.assertEqual(downloaded.json()["result"]["downloaded"], 1)
+        download_progress = b.get("/api/remote/sync-local/progress").json()
+        self.assertEqual(download_progress["total"], 1)
+        self.assertEqual(download_progress["completed"], 1)
+        backups = b.get("/api/backups").json()["backups"]
+        self.assertEqual([item["label"] for item in backups], ["只同步旧版"])
+
     def test_legacy_passphrase_check_no_longer_blocks_api_key_setup(self):
         import urllib.request
 

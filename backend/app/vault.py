@@ -128,11 +128,12 @@ class Vault:
         source_created_at: str = "",
         source_reason: str = "",
         content_sha256: str = "",
+        advance_head: bool = True,
     ) -> dict[str, Any]:
         with self.lock:
             head = self.head()
             version_id = uuid.uuid4().hex[:24]
-            conflict = bool(head and not force and (parent or "") != head)
+            conflict = bool(head and advance_head and not force and (parent or "") != head)
             meta = {
                 "id": version_id,
                 "created_at": now_iso(),
@@ -146,13 +147,14 @@ class Vault:
                 "source_created_at": source_created_at[:80],
                 "source_reason": source_reason[:80],
                 "content_sha256": content_sha256.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", content_sha256 or "") else "",
+                "archived": bool(head and not advance_head),
                 "conflict": conflict,
                 "conflict_with": head if conflict else None,
                 "overwrote": head if (force and head and (parent or "") != head) else None,
             }
             os.replace(staging_path, self._blob_path(version_id))
             self._write_json(self._meta_path(version_id), meta)
-            if not conflict:
+            if not conflict and (advance_head or not head):
                 self._set_head(version_id)
             self._prune(keep)
             self._purge_trash()

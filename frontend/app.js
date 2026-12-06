@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v110-two-way-backup-progress";
+const DESKTOP_ASSET_BUILD = "v111-selective-backup-sync";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -83,6 +83,7 @@ const state = {
   backupView: "local",
   remoteInfo: null,
   remoteVersions: [],
+  backupSyncSelectionDirection: null,
 };
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
@@ -880,6 +881,76 @@ async function restoreRemoteVersion(versionId) {
   } catch (error) { toast(error.message); }
 }
 
+function backupAlreadyOnRemote(backup) {
+  return (state.remoteVersions || []).some(version => (
+    version.source_snapshot_id === backup.id
+    || (backup.remote_version_id && version.id === backup.remote_version_id)
+  ));
+}
+
+function remoteBackupAlreadyLocal(version) {
+  return (state.backups || []).some(backup => (
+    backup.remote_version_id === version.id
+    || (version.source_snapshot_id && backup.id === version.source_snapshot_id)
+  ));
+}
+
+function updateBackupSyncSelectionCount() {
+  const enabled = $$("#backupSyncSelectionList input[data-sync-choice-id]:not(:disabled)");
+  const selected = enabled.filter(input => input.checked).length;
+  $("#backupSyncSelectionCount").textContent = t(
+    "remote.selectedCount",
+    { selected, available: enabled.length },
+    `已选择 ${selected} / ${enabled.length} 个`,
+  );
+  $("#confirmBackupSyncSelectionButton").disabled = selected === 0;
+}
+
+function openBackupSyncSelection(direction) {
+  if (!state.remoteInfo?.config?.configured) {
+    openRemoteConfig();
+    return;
+  }
+  state.backupSyncSelectionDirection = direction;
+  const toRemote = direction === "to_remote";
+  const items = toRemote ? (state.backups || []) : (state.remoteVersions || []);
+  $("#backupSyncSelectionTitle").textContent = toRemote
+    ? t("remote.selectLocalTitle", {}, "选择要上传的本地备份")
+    : t("remote.selectRemoteTitle", {}, "选择要下载的服务器备份");
+  $("#backupSyncSelectionHint").textContent = toRemote
+    ? t("remote.selectLocalHint", {}, "默认勾选服务器尚未保存的本地备份。已同步条目不会重复上传。")
+    : t("remote.selectRemoteHint", {}, "默认勾选本地尚未保存的服务器备份。已同步条目不会重复下载。")
+  $("#backupSyncSelectionList").innerHTML = items.length
+    ? items.map(item => {
+        const synced = toRemote ? backupAlreadyOnRemote(item) : remoteBackupAlreadyLocal(item);
+        const id = item.id;
+        const name = item.label || (toRemote ? backupReasonLabel(item.reason) : item.device_name) || t("common.unknown", {}, "未命名备份");
+        const date = formatBackupDate(item.source_created_at || item.created_at);
+        const detail = toRemote
+          ? `${backupReasonLabel(item.reason)} · ${formatFileSize(item.size_bytes)}`
+          : `${item.device_name || t("common.unknown", {}, "未知设备")} · ${formatFileSize(item.size)}`;
+        return `<label class="backup-sync-choice${synced ? " is-synced" : ""}">
+          <input type="checkbox" data-sync-choice-id="${escapeHtml(id)}"${synced ? " disabled" : " checked"}>
+          <span class="backup-sync-choice-main"><strong title="${escapeHtml(name)}">${escapeHtml(name)}</strong><span class="backup-sync-choice-meta"><span>${escapeHtml(date)}</span><span>${escapeHtml(detail)}</span></span></span>
+          ${synced ? `<span class="backup-sync-choice-state">${escapeHtml(t("remote.alreadySynced", {}, "已同步"))}</span>` : ""}
+        </label>`;
+      }).join("")
+    : `<div class="backup-sync-selection-empty">${escapeHtml(toRemote
+        ? t("remote.noLocalBackup", {}, "暂无本地备份")
+        : t("remote.noRemoteBackup", {}, "暂无服务器备份"))}</div>`;
+  updateBackupSyncSelectionCount();
+  if (!$("#backupSyncSelectionDialog").open) $("#backupSyncSelectionDialog").showModal();
+}
+
+function confirmBackupSyncSelection() {
+  const selectedIds = $$("#backupSyncSelectionList input[data-sync-choice-id]:checked:not(:disabled)")
+    .map(input => input.dataset.syncChoiceId);
+  if (!selectedIds.length) return;
+  $("#backupSyncSelectionDialog").close();
+  if (state.backupSyncSelectionDirection === "to_remote") syncLocalToRemote(selectedIds);
+  else syncRemoteToLocal(selectedIds);
+}
+
 function renderLocalMirrorProgress(progress = {}) {
   const panel = $("#backupSyncProgress");
   const total = Math.max(0, Number(progress.total) || 0);
@@ -930,14 +1001,15 @@ async function refreshLocalMirrorProgress() {
   return progress;
 }
 
-async function syncLocalToRemote() {
+async function syncLocalToRemote(snapshotIds = null) {
   if (!state.remoteInfo?.config?.configured) {
     openRemoteConfig();
     return;
   }
   const button = $("#syncLocalToRemoteButton");
   button.disabled = true;
-  renderLocalMirrorProgress({ direction: "to_remote", phase: "preparing", completed: 0, total: state.backups?.length || 0 });
+  const selectionTotal = Array.isArray(snapshotIds) ? snapshotIds.length : (state.backups?.length || 0);
+  renderLocalMirrorProgress({ direction: "to_remote", phase: "preparing", completed: 0, total: selectionTotal });
   let progressRequestActive = false;
   const pollProgress = async () => {
     if (progressRequestActive) return;
@@ -951,7 +1023,7 @@ async function syncLocalToRemote() {
     await flushPendingProjectEdits();
     const response = await api("/api/remote/sync-local", {
       method: "POST",
-      body: "{}",
+      body: JSON.stringify(Array.isArray(snapshotIds) ? { snapshot_ids: snapshotIds } : {}),
     });
     await pollProgress();
     await loadRemoteBackup();
@@ -965,7 +1037,7 @@ async function syncLocalToRemote() {
           uploaded: result.uploaded || 0,
         }, `已对账 ${result.local_count || 0} 个本地备份，新上传 ${result.uploaded || 0} 个`));
   } catch (error) {
-    let progress = { phase: "error", completed: 0, total: state.backups?.length || 0 };
+    let progress = { direction: "to_remote", phase: "error", completed: 0, total: selectionTotal };
     try { progress = { ...await refreshLocalMirrorProgress(), phase: "error" }; }
     catch (_progressError) { /* Keep the local fallback progress state. */ }
     renderLocalMirrorProgress(progress);
@@ -978,7 +1050,7 @@ async function syncLocalToRemote() {
   }
 }
 
-async function syncRemoteToLocal() {
+async function syncRemoteToLocal(versionIds = null) {
   if (!state.remoteInfo?.config?.configured) {
     openRemoteConfig();
     return;
@@ -986,7 +1058,8 @@ async function syncRemoteToLocal() {
   if (!state.remoteVersions?.length) return;
   const button = $("#syncRemoteToLocalButton");
   button.disabled = true;
-  renderLocalMirrorProgress({ direction: "to_local", phase: "preparing", completed: 0, total: state.remoteVersions.length });
+  const selectionTotal = Array.isArray(versionIds) ? versionIds.length : state.remoteVersions.length;
+  renderLocalMirrorProgress({ direction: "to_local", phase: "preparing", completed: 0, total: selectionTotal });
   let progressRequestActive = false;
   const pollProgress = async () => {
     if (progressRequestActive) return;
@@ -997,7 +1070,10 @@ async function syncRemoteToLocal() {
   };
   const progressTimer = window.setInterval(pollProgress, 350);
   try {
-    const response = await api("/api/remote/sync-remote", { method: "POST", body: "{}" });
+    const response = await api("/api/remote/sync-remote", {
+      method: "POST",
+      body: JSON.stringify(Array.isArray(versionIds) ? { version_ids: versionIds } : {}),
+    });
     await pollProgress();
     await loadBackups();
     const result = response.result || {};
@@ -1011,7 +1087,7 @@ async function syncRemoteToLocal() {
       downloaded: result.downloaded || 0,
     }, `已对账 ${result.remote_count || 0} 个服务器备份，新下载 ${result.downloaded || 0} 个`));
   } catch (error) {
-    let progress = { direction: "to_local", phase: "error", completed: 0, total: state.remoteVersions.length };
+    let progress = { direction: "to_local", phase: "error", completed: 0, total: selectionTotal };
     try { progress = { ...await refreshLocalMirrorProgress(), direction: "to_local", phase: "error" }; }
     catch (_progressError) { /* Keep the local fallback progress state. */ }
     renderLocalMirrorProgress(progress);
@@ -5829,8 +5905,18 @@ function bindEvents() {
   });
   $("#saveRemoteConfigButton")?.addEventListener("click", saveRemoteConfig);
   $("#uploadRemoteButton")?.addEventListener("click", uploadRemoteBackup);
-  $("#syncLocalToRemoteButton")?.addEventListener("click", syncLocalToRemote);
-  $("#syncRemoteToLocalButton")?.addEventListener("click", syncRemoteToLocal);
+  $("#syncLocalToRemoteButton")?.addEventListener("click", () => openBackupSyncSelection("to_remote"));
+  $("#syncRemoteToLocalButton")?.addEventListener("click", () => openBackupSyncSelection("to_local"));
+  $("#backupSyncSelectionList")?.addEventListener("change", updateBackupSyncSelectionCount);
+  $("#selectAllSyncBackupsButton")?.addEventListener("click", () => {
+    $$("#backupSyncSelectionList input[data-sync-choice-id]:not(:disabled)").forEach(input => { input.checked = true; });
+    updateBackupSyncSelectionCount();
+  });
+  $("#clearSyncBackupsButton")?.addEventListener("click", () => {
+    $$("#backupSyncSelectionList input[data-sync-choice-id]:not(:disabled)").forEach(input => { input.checked = false; });
+    updateBackupSyncSelectionCount();
+  });
+  $("#confirmBackupSyncSelectionButton")?.addEventListener("click", confirmBackupSyncSelection);
   $("#refreshRemoteButton")?.addEventListener("click", () => loadRemoteBackup().catch(error => toast(error.message)));
   $("#keepBothRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("keep_both"));
   $("#overwriteRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("overwrite_remote"));

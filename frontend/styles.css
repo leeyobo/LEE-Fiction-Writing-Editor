@@ -756,6 +756,22 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-sync-progress-track { height: 8px; overflow: hidden; border-radius: 999px; background: #dce8f8; }
 .backup-sync-progress-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#2563eb,#5b8def); box-shadow: 0 0 10px rgba(37,99,235,.24); transition: width .24s ease; }
 .backup-sync-progress small { color: #7086a4; font-size: 10px; text-align: right; }
+.backup-sync-selection-modal { width: min(720px, calc(100% - 32px)); }
+.backup-sync-selection-modal[open] > form { display: flex; flex-direction: column; max-height: min(82dvh, 720px); overflow: hidden; }
+.backup-sync-selection-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: #526b8c; font-size: 11px; font-weight: 700; }
+.backup-sync-selection-toolbar > div { display: flex; gap: 7px; }
+.backup-sync-selection-toolbar button { min-height: 34px; padding: 7px 11px; }
+.backup-sync-selection-list { display: grid; flex: 1 1 auto; gap: 8px; min-height: 150px; max-height: 470px; overflow-y: auto; padding-right: 5px; scrollbar-gutter: stable; }
+.backup-sync-choice { position: relative; display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px; color: #344d70; background: #fbfdff; cursor: pointer; }
+.backup-sync-choice:hover { border-color: #9bbaf0; background: #f3f8ff; }
+.backup-sync-choice:has(input:checked) { border-color: #78a5e8; background: #edf5ff; box-shadow: inset 3px 0 #2563eb; }
+.backup-sync-choice.is-synced { cursor: default; opacity: .66; }
+.backup-sync-choice input { width: 16px; height: 16px; margin: 0; accent-color: #2563eb; }
+.backup-sync-choice-main { min-width: 0; }
+.backup-sync-choice-main strong { display: block; overflow: hidden; margin-bottom: 4px; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.backup-sync-choice-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; color: #71849e; font-size: 10px; }
+.backup-sync-choice-state { padding: 4px 8px; border-radius: 999px; color: #216445; background: #eaf8f0; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.backup-sync-selection-empty { padding: 34px 18px; border: 1px dashed #c7d8ed; border-radius: 11px; color: var(--muted); text-align: center; font-size: 12px; }
 .backup-sync-flow { display: grid; grid-template-columns: minmax(0,1fr) 56px minmax(0,1fr); align-items: stretch; gap: 12px; margin: auto 0; }
 .backup-sync-side { display: grid; justify-items: center; gap: 10px; padding: 22px 18px; border: 1px solid var(--line); border-radius: 14px; background: #f8fbff; text-align: center; }
 .backup-sync-side small { color: var(--muted); font-size: 11px; font-weight: 700; }
@@ -1010,6 +1026,11 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .backup-sync-progress-heading strong { color: #93c5fd; }
 .night-mode .backup-sync-progress-track { background: #31445f; }
 .night-mode .backup-sync-progress small { color: #9fb2cb; }
+.night-mode .backup-sync-selection-toolbar { color: #b7c7db; }
+.night-mode .backup-sync-choice { color: #dbeafe; border-color: #3b506f; background: #1b2637; }
+.night-mode .backup-sync-choice:hover, .night-mode .backup-sync-choice:has(input:checked) { border-color: #5275a8; background: #203552; }
+.night-mode .backup-sync-choice-state { color: #86efac; background: #17372d; }
+.night-mode .backup-sync-selection-empty { border-color: #3b506f; }
 .night-mode .remote-config { border-color: #3b506f; background: #18283c; }
 .night-mode .remote-config[open] summary { border-color: #3b506f; }
 .night-mode .remote-config summary { color: #dbeafe; }

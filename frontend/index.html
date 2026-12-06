@@ -312,12 +312,22 @@
             <small id="backupSyncProgressCount">0 / 0</small>
           </section>
           <div class="backup-sync-flow">
-            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">同步全部本地备份</button></article>
+            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">选择本地备份上传</button></article>
             <div class="backup-sync-arrows" aria-hidden="true"><span>→</span><span>←</span></div>
-            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">☁</span><small data-i18n="backups.remoteTab">服务器备份</small><strong id="syncRemoteVersion">—</strong><button id="syncRemoteToLocalButton" class="secondary-button" type="button" data-i18n="remote.syncRemoteToLocal">同步全部服务器备份</button></article>
+            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">☁</span><small data-i18n="backups.remoteTab">服务器备份</small><strong id="syncRemoteVersion">—</strong><button id="syncRemoteToLocalButton" class="secondary-button" type="button" data-i18n="remote.syncRemoteToLocal">选择服务器备份下载</button></article>
           </div>
           <p class="backup-policy" data-i18n="remote.syncSafety">服务器版本会先下载为本地恢复点；只有经过预览和确认后，才会恢复到当前数据库。</p>
         </section>
+      </form>
+    </dialog>
+
+    <dialog id="backupSyncSelectionDialog" class="modal backup-sync-selection-modal">
+      <form method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">SELECT BACKUPS</p><h2 id="backupSyncSelectionTitle" data-i18n="remote.selectBackupsTitle">选择要同步的备份</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <p id="backupSyncSelectionHint" class="modal-copy" data-i18n="remote.selectBackupsHint">请选择需要同步的备份；目标端已有的条目不会重复创建。</p>
+        <div class="backup-sync-selection-toolbar"><span id="backupSyncSelectionCount" data-i18n="remote.selectedNone">已选择 0 个</span><div><button id="selectAllSyncBackupsButton" class="secondary-button" type="button" data-i18n="remote.selectAll">全选未同步</button><button id="clearSyncBackupsButton" class="secondary-button" type="button" data-i18n="remote.clearSelection">清空</button></div></div>
+        <div id="backupSyncSelectionList" class="backup-sync-selection-list"></div>
+        <div class="modal-actions"><button class="secondary-button" value="cancel" type="submit" data-i18n="common.cancel">取消</button><button id="confirmBackupSyncSelectionButton" class="primary-button" type="button" data-i18n="remote.startSelectedSync">开始同步所选备份</button></div>
       </form>
     </dialog>
 

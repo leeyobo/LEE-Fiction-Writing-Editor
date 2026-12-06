@@ -1318,7 +1318,7 @@ def vault_info():
         "head": vault.head(),
         "has_check": vault.get_check() is not None,
         "max_bytes": MAX_VAULT_BYTES,
-        "capabilities": ["source_metadata_v1", "local_mirror_v1"],
+        "capabilities": ["source_metadata_v1", "local_mirror_v1", "selective_sync_v1"],
     }
 
 
@@ -1339,6 +1339,7 @@ async def vault_upload(
     source_created_at: str = "",
     source_reason: str = "",
     content_sha256: str = "",
+    preserve_head: int = 0,
     keep: int = 20,
     force: int = 0,
 ):
@@ -1376,6 +1377,7 @@ async def vault_upload(
                     source_created_at=source_created_at,
                     source_reason=source_reason,
                     content_sha256=content_sha256,
+                    advance_head=not bool(preserve_head),
                     keep=keep,
                     force=bool(force),
                 )
@@ -1456,6 +1458,14 @@ class RemoteConfigUpdate(BaseModel):
 class RemoteUpload(BaseModel):
     force: bool = False
     snapshot_id: Optional[str] = None
+
+
+class RemoteLocalSelection(BaseModel):
+    snapshot_ids: Optional[List[str]] = None
+
+
+class RemoteServerSelection(BaseModel):
+    version_ids: Optional[List[str]] = None
 
 
 class RemoteResolve(BaseModel):
@@ -1563,14 +1573,25 @@ def remote_upload(payload: RemoteUpload):
 
 
 @app.post("/api/remote/sync-local", dependencies=[Depends(authorize)])
-def remote_sync_local_backups():
+def remote_sync_local_backups(payload: Optional[RemoteLocalSelection] = None):
     """Mirror every local recovery point to this device's remote version set."""
     remote_guard()
-    snapshots = list_snapshots(DATABASE_PATH)
-    if not snapshots:
-        snapshots = [create_snapshot(DATABASE_PATH, DB_LOCK, reason="manual", label="同步到服务器")]
+    all_snapshots = list_snapshots(DATABASE_PATH)
+    selected_mode = payload is not None and payload.snapshot_ids is not None
+    if selected_mode:
+        requested_ids = list(dict.fromkeys(payload.snapshot_ids or []))
+        known_ids = {item["id"] for item in all_snapshots}
+        missing_ids = [snapshot_id for snapshot_id in requested_ids if snapshot_id not in known_ids]
+        if missing_ids:
+            raise coded_error(404, "BACKUP_NOT_FOUND", "选择的本地备份不存在或已被删除")
+        selected_ids = set(requested_ids)
+        snapshots = [item for item in all_snapshots if item["id"] in selected_ids]
+    else:
+        snapshots = all_snapshots
+        if not snapshots:
+            snapshots = [create_snapshot(DATABASE_PATH, DB_LOCK, reason="manual", label="同步到服务器")]
     config = remote_sync.load_config(DATABASE_PATH)
-    if len(snapshots) > int(config.get("keep_versions") or 20):
+    if not selected_mode and len(snapshots) > int(config.get("keep_versions") or 20):
         raise coded_error(
             409,
             "REMOTE_KEEP_TOO_SMALL",
@@ -1595,6 +1616,12 @@ def remote_sync_local_backups():
                 "私有服务器版本过旧，请更新服务器代码并重新构建容器后再同步",
                 409,
             )
+        if selected_mode and "selective_sync_v1" not in (server_info.get("capabilities") or []):
+            raise remote_sync.RemoteError(
+                "REMOTE_SERVER_UPDATE_REQUIRED",
+                "私有服务器版本过旧，请更新服务器代码并重新构建容器后再使用选择同步",
+                409,
+            )
         versions = remote_sync.list_versions(DATABASE_PATH)
         remote_ids = {item.get("id") for item in versions}
         current_device = [
@@ -1607,10 +1634,31 @@ def remote_sync_local_backups():
             if source_id:
                 by_source.setdefault(source_id, []).append(item)
 
+        if selected_mode:
+            existing_source_ids = set(by_source)
+            remote_ids = {item.get("id") for item in versions}
+            missing_count = sum(
+                1 for snapshot in snapshots
+                if snapshot["id"] not in existing_source_ids
+                and snapshot.get("remote_version_id") not in remote_ids
+            )
+            regular_count = sum(1 for item in versions if item.get("status") != "conflict")
+            required_count = regular_count + missing_count
+            keep_versions = int(config.get("keep_versions") or 20)
+            if required_count > keep_versions:
+                raise coded_error(
+                    409,
+                    "REMOTE_KEEP_TOO_SMALL",
+                    "远程保留版本数不足以保存所选备份，请先调大远程保留版本数",
+                    {"local_count": required_count, "keep_versions": keep_versions},
+                )
+
         uploaded: list[str] = []
         skipped: list[str] = []
         conflict = False
         digests: dict[str, str] = {}
+        current_head = next((item for item in versions if item.get("status") == "head"), None)
+        head_source_time = str((current_head or {}).get("source_created_at") or (current_head or {}).get("created_at") or "")
         for index, snapshot in enumerate(reversed(snapshots)):
             set_remote_mirror_progress(
                 phase="uploading",
@@ -1642,15 +1690,18 @@ def remote_sync_local_backups():
                 api_version="0.20.0",
                 source_database_path=source_path,
                 snapshot_meta=snapshot,
+                advance_head=not selected_mode or not head_source_time or str(snapshot.get("created_at") or "") >= head_source_time,
             )
             uploaded.append(snapshot["id"])
             set_remote_mirror_progress(completed=index + 1)
             if result.get("conflict"):
                 conflict = True
                 break
+            if result.get("version", {}).get("id") == result.get("head"):
+                head_source_time = str(snapshot.get("created_at") or head_source_time)
 
         removed: list[str] = []
-        if not conflict:
+        if not conflict and not selected_mode:
             set_remote_mirror_progress(phase="finalizing", current_label="")
             versions = remote_sync.list_versions(DATABASE_PATH)
             latest = snapshots[0]
@@ -1674,7 +1725,7 @@ def remote_sync_local_backups():
                 uploaded.append(latest["id"])
                 conflict = bool(result.get("conflict"))
 
-        if not conflict:
+        if not conflict and not selected_mode:
             local_ids = {item["id"] for item in snapshots}
             versions = remote_sync.list_versions(DATABASE_PATH)
             canonical: dict[str, str] = {}
@@ -1746,7 +1797,7 @@ def import_remote_version_as_snapshot(version_id: str) -> dict:
 
 
 @app.post("/api/remote/sync-remote", dependencies=[Depends(authorize)])
-def remote_sync_all_to_local():
+def remote_sync_all_to_local(payload: Optional[RemoteServerSelection] = None):
     """Download every remote version that is not already represented locally."""
     remote_guard()
     succeeded = False
@@ -1760,7 +1811,18 @@ def remote_sync_all_to_local():
         current_label="",
     )
     try:
-        versions = remote_sync.list_versions(DATABASE_PATH)
+        all_versions = remote_sync.list_versions(DATABASE_PATH)
+        selected_mode = payload is not None and payload.version_ids is not None
+        if selected_mode:
+            requested_ids = list(dict.fromkeys(payload.version_ids or []))
+            known_ids = {item["id"] for item in all_versions}
+            missing_ids = [version_id for version_id in requested_ids if version_id not in known_ids]
+            if missing_ids:
+                raise coded_error(404, "VAULT_VERSION_NOT_FOUND", "选择的服务器备份不存在或已被删除")
+            selected_ids = set(requested_ids)
+            versions = [item for item in all_versions if item["id"] in selected_ids]
+        else:
+            versions = all_versions
         set_remote_mirror_progress(total=len(versions))
         snapshots = list_snapshots(DATABASE_PATH)
         local_by_id = {item["id"]: item for item in snapshots}

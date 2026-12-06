@@ -256,6 +256,7 @@ def upload_now(
     api_version: str = "",
     source_database_path: Path | None = None,
     snapshot_meta: dict[str, Any] | None = None,
+    advance_head: bool = True,
 ) -> dict[str, Any]:
     database_path = Path(database_path)
     source_database_path = Path(source_database_path) if source_database_path else database_path
@@ -322,6 +323,7 @@ def upload_now(
                 "source_created_at": source_created_at,
                 "source_reason": source_reason,
                 "content_sha256": content_digest,
+                "preserve_head": "0" if advance_head else "1",
                 "keep": config["keep_versions"],
                 "force": "1" if force else "0",
             }
@@ -348,7 +350,7 @@ def upload_now(
         if result["conflict"]:
             config["conflict"] = {"version_id": version["id"], "head": result["head"], "at": _now()}
         else:
-            config["last_synced_version"] = version["id"]
+            config["last_synced_version"] = result.get("head") or version["id"]
             config["conflict"] = None
         save_config(database_path, config)
         _DIRTY["value"] = (_DIRTY["serial"] != serial) if source_is_live else True
