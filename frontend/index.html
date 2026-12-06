@@ -306,8 +306,13 @@
           <div id="remoteVersionList" class="backup-list remote-version-list"></div>
         </section>
         <section id="backupSyncPane" class="backup-pane" role="tabpanel" hidden>
+          <section id="backupSyncProgress" class="backup-sync-progress" aria-live="polite" hidden>
+            <div class="backup-sync-progress-heading"><span id="backupSyncProgressLabel" data-i18n="remote.syncProgressPreparing">正在准备同步…</span><strong id="backupSyncProgressPercent">0%</strong></div>
+            <div id="backupSyncProgressTrack" class="backup-sync-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="backupSyncProgressBar"></i></div>
+            <small id="backupSyncProgressCount">0 / 0</small>
+          </section>
           <div class="backup-sync-flow">
-            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">本地备份到服务器</button></article>
+            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">同步全部本地备份</button></article>
             <div class="backup-sync-arrows" aria-hidden="true"><span>→</span><span>←</span></div>
             <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">☁</span><small data-i18n="backups.remoteTab">服务器备份</small><strong id="syncRemoteVersion">—</strong><button id="syncRemoteToLocalButton" class="secondary-button" type="button" data-i18n="remote.syncRemoteToLocal">服务器下载到本地备份</button></article>
           </div>

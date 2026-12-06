@@ -53,6 +53,14 @@ CORS_ORIGINS = [item.strip() for item in os.getenv("LEE_CORS_ORIGINS", "*").spli
 DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 DB_LOCK = threading.RLock()
 BACKUP_TRIGGER_LOCK = threading.Lock()
+REMOTE_MIRROR_PROGRESS_LOCK = threading.Lock()
+REMOTE_MIRROR_PROGRESS = {
+    "running": False,
+    "phase": "idle",
+    "completed": 0,
+    "total": 0,
+    "current_label": "",
+}
 LAST_DESTRUCTIVE_SNAPSHOT_AT = 0.0
 BACKUP_STARTUP_ERROR: Optional[str] = None
 BACKUP_RUNTIME_ERROR: Optional[str] = None
@@ -1304,7 +1312,13 @@ def vault_http(error: vault_store.VaultError) -> HTTPException:
 @app.get("/api/vault", dependencies=[Depends(authorize_vault)])
 def vault_info():
     vault = server_vault()
-    return {"ok": True, "head": vault.head(), "has_check": vault.get_check() is not None, "max_bytes": MAX_VAULT_BYTES}
+    return {
+        "ok": True,
+        "head": vault.head(),
+        "has_check": vault.get_check() is not None,
+        "max_bytes": MAX_VAULT_BYTES,
+        "capabilities": ["source_metadata_v1", "local_mirror_v1"],
+    }
 
 
 @app.get("/api/vault/versions", dependencies=[Depends(authorize_vault)])
@@ -1320,6 +1334,10 @@ async def vault_upload(
     device_id: str = "",
     device_name: str = "",
     label: str = "",
+    source_snapshot_id: str = "",
+    source_created_at: str = "",
+    source_reason: str = "",
+    content_sha256: str = "",
     keep: int = 20,
     force: int = 0,
 ):
@@ -1353,6 +1371,10 @@ async def vault_upload(
                     device_id=device_id,
                     device_name=device_name,
                     label=label,
+                    source_snapshot_id=source_snapshot_id,
+                    source_created_at=source_created_at,
+                    source_reason=source_reason,
+                    content_sha256=content_sha256,
                     keep=keep,
                     force=bool(force),
                 )
@@ -1410,6 +1432,17 @@ async def vault_put_check(request: Request):
 # ---------------------------------------------------------------------------
 # Desktop client side of remote backup sync.
 # ---------------------------------------------------------------------------
+def set_remote_mirror_progress(**changes) -> dict:
+    with REMOTE_MIRROR_PROGRESS_LOCK:
+        REMOTE_MIRROR_PROGRESS.update(changes)
+        return dict(REMOTE_MIRROR_PROGRESS)
+
+
+def remote_mirror_progress() -> dict:
+    with REMOTE_MIRROR_PROGRESS_LOCK:
+        return dict(REMOTE_MIRROR_PROGRESS)
+
+
 class RemoteConfigUpdate(BaseModel):
     server_url: Optional[str] = Field(default=None, max_length=300)
     api_key: Optional[str] = Field(default=None, max_length=500)
@@ -1501,10 +1534,17 @@ def remote_upload(payload: RemoteUpload):
     remote_guard()
     try:
         source_path = None
+        snapshot_meta = None
         if payload.snapshot_id:
             source_path = snapshot_file(DATABASE_PATH, payload.snapshot_id)
             if not integrity_check(source_path):
                 raise coded_error(400, "BACKUP_CORRUPT", "所选本地备份已损坏，无法同步到服务器")
+            snapshot_meta = next(
+                (item for item in list_snapshots(DATABASE_PATH) if item["id"] == payload.snapshot_id),
+                None,
+            )
+            if snapshot_meta is None:
+                raise coded_error(404, "BACKUP_NOT_FOUND", "所选本地备份不存在")
         result = remote_sync.upload_now(
             DATABASE_PATH,
             DB_LOCK,
@@ -1512,12 +1552,172 @@ def remote_upload(payload: RemoteUpload):
             trigger="manual",
             api_version="0.20.0",
             source_database_path=source_path,
+            snapshot_meta=snapshot_meta,
         )
     except (FileNotFoundError, ValueError) as error:
         raise coded_error(404, "BACKUP_NOT_FOUND", "所选本地备份不存在") from error
     except remote_sync.RemoteError as error:
         raise remote_http(error) from error
     return {**remote_status_payload(), "result": result}
+
+
+@app.post("/api/remote/sync-local", dependencies=[Depends(authorize)])
+def remote_sync_local_backups():
+    """Mirror every local recovery point to this device's remote version set."""
+    remote_guard()
+    snapshots = list_snapshots(DATABASE_PATH)
+    if not snapshots:
+        snapshots = [create_snapshot(DATABASE_PATH, DB_LOCK, reason="manual", label="同步到服务器")]
+    config = remote_sync.load_config(DATABASE_PATH)
+    if len(snapshots) > int(config.get("keep_versions") or 20):
+        raise coded_error(
+            409,
+            "REMOTE_KEEP_TOO_SMALL",
+            "远程保留版本数小于本地备份数量，请先调大远程保留版本数",
+            {"local_count": len(snapshots), "keep_versions": config.get("keep_versions") or 20},
+        )
+
+    succeeded = False
+    set_remote_mirror_progress(
+        running=True,
+        phase="preparing",
+        completed=0,
+        total=len(snapshots),
+        current_label="",
+    )
+    try:
+        server_info = remote_sync.connect(DATABASE_PATH)
+        if "source_metadata_v1" not in (server_info.get("capabilities") or []):
+            raise remote_sync.RemoteError(
+                "REMOTE_SERVER_UPDATE_REQUIRED",
+                "私有服务器版本过旧，请更新服务器代码并重新构建容器后再同步",
+                409,
+            )
+        versions = remote_sync.list_versions(DATABASE_PATH)
+        remote_ids = {item.get("id") for item in versions}
+        current_device = [
+            item for item in versions
+            if item.get("is_this_device") and item.get("status") != "conflict"
+        ]
+        by_source: dict[str, list[dict]] = {}
+        for item in current_device:
+            source_id = str(item.get("source_snapshot_id") or "")
+            if source_id:
+                by_source.setdefault(source_id, []).append(item)
+
+        uploaded: list[str] = []
+        skipped: list[str] = []
+        conflict = False
+        digests: dict[str, str] = {}
+        for index, snapshot in enumerate(reversed(snapshots)):
+            set_remote_mirror_progress(
+                phase="uploading",
+                completed=index,
+                current_label=snapshot.get("label") or snapshot["id"],
+            )
+            source_path = snapshot_file(DATABASE_PATH, snapshot["id"])
+            if not integrity_check(source_path):
+                raise coded_error(
+                    400,
+                    "BACKUP_CORRUPT",
+                    f"本地备份“{snapshot.get('label') or snapshot['id']}”已损坏，已停止同步",
+                )
+            digest = leeproj.sha256_file(source_path)
+            digests[snapshot["id"]] = digest
+            existing = by_source.get(snapshot["id"], [])
+            imported_remote_id = snapshot.get("remote_version_id")
+            if (imported_remote_id and imported_remote_id in remote_ids) or any(
+                item.get("content_sha256") == digest for item in existing
+            ):
+                skipped.append(snapshot["id"])
+                set_remote_mirror_progress(completed=index + 1)
+                continue
+            result = remote_sync.upload_now(
+                DATABASE_PATH,
+                DB_LOCK,
+                force=False,
+                trigger="manual",
+                api_version="0.20.0",
+                source_database_path=source_path,
+                snapshot_meta=snapshot,
+            )
+            uploaded.append(snapshot["id"])
+            set_remote_mirror_progress(completed=index + 1)
+            if result.get("conflict"):
+                conflict = True
+                break
+
+        removed: list[str] = []
+        if not conflict:
+            set_remote_mirror_progress(phase="finalizing", current_label="")
+            versions = remote_sync.list_versions(DATABASE_PATH)
+            latest = snapshots[0]
+            head = next((item for item in versions if item.get("status") == "head"), None)
+            if not (
+                head
+                and head.get("is_this_device")
+                and head.get("source_snapshot_id") == latest["id"]
+                and head.get("content_sha256") == digests.get(latest["id"])
+            ):
+                source_path = snapshot_file(DATABASE_PATH, latest["id"])
+                result = remote_sync.upload_now(
+                    DATABASE_PATH,
+                    DB_LOCK,
+                    force=False,
+                    trigger="manual",
+                    api_version="0.20.0",
+                    source_database_path=source_path,
+                    snapshot_meta=latest,
+                )
+                uploaded.append(latest["id"])
+                conflict = bool(result.get("conflict"))
+
+        if not conflict:
+            local_ids = {item["id"] for item in snapshots}
+            versions = remote_sync.list_versions(DATABASE_PATH)
+            canonical: dict[str, str] = {}
+            for item in versions:
+                if not item.get("is_this_device") or item.get("status") == "conflict":
+                    continue
+                source_id = str(item.get("source_snapshot_id") or "")
+                if source_id and source_id in local_ids and source_id not in canonical:
+                    canonical[source_id] = item["id"]
+            for item in versions:
+                if not item.get("is_this_device") or item.get("status") in {"head", "conflict"}:
+                    continue
+                source_id = str(item.get("source_snapshot_id") or "")
+                obsolete = not source_id or source_id not in local_ids
+                duplicate = bool(source_id and canonical.get(source_id) != item["id"])
+                if obsolete or duplicate:
+                    remote_sync.delete_version(DATABASE_PATH, item["id"])
+                    removed.append(item["id"])
+
+        succeeded = True
+        return {
+            **remote_status_payload(),
+            "result": {
+                "local_count": len(snapshots),
+                "uploaded": len(uploaded),
+                "skipped": len(skipped),
+                "removed": len(removed),
+                "conflict": conflict,
+            },
+        }
+    except remote_sync.RemoteError as error:
+        raise remote_http(error) from error
+    finally:
+        set_remote_mirror_progress(
+            running=False,
+            phase="done" if succeeded else "error",
+            completed=len(snapshots) if succeeded else remote_mirror_progress()["completed"],
+            current_label="",
+        )
+
+
+@app.get("/api/remote/sync-local/progress", dependencies=[Depends(authorize)])
+def remote_sync_local_progress():
+    remote_guard()
+    return remote_mirror_progress()
 
 
 @app.post("/api/remote/versions/{version_id}/download", status_code=201, dependencies=[Depends(authorize)])
@@ -1529,9 +1729,18 @@ def remote_download(version_id: str):
     temporary_path = Path(temporary_name)
     try:
         meta = remote_sync.download_version_package(DATABASE_PATH, version_id, temporary_path)
-        label = f"远程：{meta.get('device_name') or '未知设备'} · {str(meta.get('created_at', ''))[:16].replace('T', ' ')}"
+        label = str(meta.get("label") or "").strip() or f"远程：{meta.get('device_name') or '未知设备'} · {str(meta.get('created_at', ''))[:16].replace('T', ' ')}"
         snapshot = import_package_as_snapshot(
-            DATABASE_PATH, DB_LOCK, temporary_path, label=label, extra={"remote_version_id": version_id}
+            DATABASE_PATH,
+            DB_LOCK,
+            temporary_path,
+            label=label,
+            extra={
+                "remote_version_id": version_id,
+                "remote_source_snapshot_id": meta.get("source_snapshot_id") or "",
+                "remote_content_sha256": meta.get("content_sha256") or "",
+                "remote_device_name": meta.get("device_name") or "",
+            },
         )
         prune_snapshots(DATABASE_PATH)
         return snapshot

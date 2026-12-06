@@ -124,6 +124,10 @@ class Vault:
         label: str,
         keep: int,
         force: bool,
+        source_snapshot_id: str = "",
+        source_created_at: str = "",
+        source_reason: str = "",
+        content_sha256: str = "",
     ) -> dict[str, Any]:
         with self.lock:
             head = self.head()
@@ -138,6 +142,10 @@ class Vault:
                 "device_id": device_id[:80],
                 "device_name": device_name[:80],
                 "label": label[:120],
+                "source_snapshot_id": source_snapshot_id[:120],
+                "source_created_at": source_created_at[:80],
+                "source_reason": source_reason[:80],
+                "content_sha256": content_sha256.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", content_sha256 or "") else "",
                 "conflict": conflict,
                 "conflict_with": head if conflict else None,
                 "overwrote": head if (force and head and (parent or "") != head) else None,

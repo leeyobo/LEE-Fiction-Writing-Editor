@@ -255,9 +255,11 @@ def upload_now(
     trigger: str = "manual",
     api_version: str = "",
     source_database_path: Path | None = None,
+    snapshot_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     database_path = Path(database_path)
     source_database_path = Path(source_database_path) if source_database_path else database_path
+    snapshot_meta = dict(snapshot_meta or {})
     source_is_live = source_database_path.resolve() == database_path.resolve()
     config = load_config(database_path)
     _require(config)
@@ -281,6 +283,7 @@ def upload_now(
             if not integrity_check(copy):
                 raise RemoteError("REMOTE_LOCAL_DAMAGED", "本地数据库未通过完整性检查，已取消上传", 409)
             digest = leeproj.sha256_file(copy)
+            content_digest = leeproj.sha256_file(source_database_path) if not source_is_live else digest
             if trigger == "auto" and not force and digest == config["last_uploaded_digest"]:
                 _DIRTY["value"] = _DIRTY["serial"] != serial
                 return {"skipped": True}
@@ -291,9 +294,18 @@ def upload_now(
                     409,
                 )
             package = work / "package.leeproj"
+            source_label = str(snapshot_meta.get("label") or "").strip()
+            source_reason = str(snapshot_meta.get("reason") or ("remote_sync" if source_is_live else "manual"))[:80]
+            source_created_at = str(snapshot_meta.get("created_at") or _now())[:80]
+            source_snapshot_id = str(snapshot_meta.get("id") or "")[:120]
             leeproj.build_package(
                 copy,
-                {"id": "", "created_at": _now(), "reason": "remote_sync", "label": "远程同步"},
+                {
+                    "id": source_snapshot_id,
+                    "created_at": source_created_at,
+                    "reason": source_reason,
+                    "label": source_label or "远程同步",
+                },
                 package,
                 api_version=api_version,
             )
@@ -305,7 +317,11 @@ def upload_now(
                 "parent": config["last_synced_version"],
                 "device_id": config["device_id"],
                 "device_name": config["device_name"],
-                "label": "自动同步" if trigger == "auto" else "手动上传",
+                "label": source_label or ("自动同步" if trigger == "auto" else "手动上传"),
+                "source_snapshot_id": source_snapshot_id,
+                "source_created_at": source_created_at,
+                "source_reason": source_reason,
+                "content_sha256": content_digest,
                 "keep": config["keep_versions"],
                 "force": "1" if force else "0",
             }

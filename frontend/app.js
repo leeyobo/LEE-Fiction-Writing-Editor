@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v107-local-style-remote-backup";
+const DESKTOP_ASSET_BUILD = "v109-backup-sync-progress";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -726,8 +726,8 @@ function renderRemoteBackup() {
 
   $("#remoteVersionList").innerHTML = versions.length
     ? versions.map(item => `<article class="backup-item${item.is_last_synced ? " remote-version-current" : ""}" data-remote-version-id="${escapeHtml(item.id)}">
-      <div class="backup-item-main"><div class="backup-item-heading"><span class="remote-version-status" data-status="${escapeHtml(item.status)}">${escapeHtml(remoteStatusLabel(item.status))}</span><strong>${escapeHtml(item.device_name || t("common.unknown", {}, "未知设备"))}</strong></div>
-      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.created_at))}</span><span>${escapeHtml(formatFileSize(item.size))}</span>${item.is_this_device ? `<span>${escapeHtml(t("remote.thisDevice", {}, "此设备"))}</span>` : ""}${item.is_last_synced ? `<span>${escapeHtml(t("remote.localBase", {}, "本机同步基线"))}</span>` : ""}</div></div>
+      <div class="backup-item-main"><div class="backup-item-heading"><span class="remote-version-status" data-status="${escapeHtml(item.status)}">${escapeHtml(remoteStatusLabel(item.status))}</span><strong title="${escapeHtml(item.label || item.device_name || t("common.unknown", {}, "未知备份"))}">${escapeHtml(item.label || item.device_name || t("common.unknown", {}, "未知备份"))}</strong></div>
+      <div class="backup-item-meta"><span>${escapeHtml(formatBackupDate(item.source_created_at || item.created_at))}</span><span>${escapeHtml(formatFileSize(item.size))}</span>${item.source_reason ? `<span>${escapeHtml(backupReasonLabel(item.source_reason))}</span>` : ""}${item.device_name ? `<span>${escapeHtml(item.device_name)}</span>` : ""}${item.content_sha256 ? `<span title="${escapeHtml(item.content_sha256)}">SHA-256 ${escapeHtml(item.content_sha256.slice(0, 10))}…</span>` : ""}${item.is_this_device ? `<span>${escapeHtml(t("remote.thisDevice", {}, "此设备"))}</span>` : ""}${item.is_last_synced ? `<span>${escapeHtml(t("remote.localBase", {}, "本机同步基线"))}</span>` : ""}</div></div>
       <div class="backup-item-actions"><button data-remote-action="restore" type="button">${escapeHtml(t("remote.downloadRestore", {}, "下载并恢复"))}</button><button class="backup-delete" data-remote-action="delete" type="button"${item.status === "head" ? " disabled" : ""}>${escapeHtml(t("common.delete", {}, "删除"))}</button></div>
     </article>`).join("")
     : `<div class="backup-empty">${escapeHtml(config.configured ? t("remote.noVersions", {}, "服务器上还没有远程版本。") : t("remote.configureFirst", {}, "填写服务器与加密设置后，即可创建第一份远程备份。"))}</div>`;
@@ -880,6 +880,44 @@ async function restoreRemoteVersion(versionId) {
   } catch (error) { toast(error.message); }
 }
 
+function renderLocalMirrorProgress(progress = {}) {
+  const panel = $("#backupSyncProgress");
+  const total = Math.max(0, Number(progress.total) || 0);
+  const completed = Math.max(0, Math.min(total, Number(progress.completed) || 0));
+  const percent = total ? Math.round((completed / total) * 100) : 0;
+  let label = t("remote.syncProgressPreparing", {}, "正在准备同步…");
+  if (progress.phase === "uploading") {
+    const current = Math.min(total, completed + 1);
+    label = t("remote.syncProgressUploading", {
+      current,
+      total,
+      name: progress.current_label || "",
+    }, `正在同步 ${current} / ${total}：${progress.current_label || ""}`);
+  } else if (progress.phase === "finalizing") {
+    label = t("remote.syncProgressFinalizing", {}, "正在核对服务器版本…");
+  } else if (progress.phase === "done") {
+    label = t("remote.syncProgressDone", {}, "全部本地备份同步完成");
+  } else if (progress.phase === "error") {
+    label = t("remote.syncProgressFailed", {}, "同步未完成");
+  }
+  panel.hidden = false;
+  $("#backupSyncProgressLabel").textContent = label;
+  $("#backupSyncProgressPercent").textContent = `${percent}%`;
+  $("#backupSyncProgressCount").textContent = t(
+    "remote.syncProgressCount",
+    { completed, total },
+    `${completed} / ${total} 个备份`,
+  );
+  $("#backupSyncProgressBar").style.width = `${percent}%`;
+  $("#backupSyncProgressTrack").setAttribute("aria-valuenow", String(percent));
+}
+
+async function refreshLocalMirrorProgress() {
+  const progress = await api("/api/remote/sync-local/progress");
+  renderLocalMirrorProgress(progress);
+  return progress;
+}
+
 async function syncLocalToRemote() {
   if (!state.remoteInfo?.config?.configured) {
     openRemoteConfig();
@@ -887,22 +925,45 @@ async function syncLocalToRemote() {
   }
   const button = $("#syncLocalToRemoteButton");
   button.disabled = true;
+  renderLocalMirrorProgress({ phase: "preparing", completed: 0, total: state.backups?.length || 0 });
+  let progressRequestActive = false;
+  const pollProgress = async () => {
+    if (progressRequestActive) return;
+    progressRequestActive = true;
+    try { await refreshLocalMirrorProgress(); }
+    catch (_error) { /* The main sync request reports actionable errors. */ }
+    finally { progressRequestActive = false; }
+  };
+  const progressTimer = window.setInterval(pollProgress, 350);
   try {
     await flushPendingProjectEdits();
-    let snapshot = state.backups?.[0];
-    if (!snapshot) {
-      snapshot = await api("/api/backups", { method: "POST", body: JSON.stringify({ label: t("remote.syncSnapshotLabel", {}, "同步到服务器") }) });
-    }
-    const result = await api("/api/remote/upload", {
+    const response = await api("/api/remote/sync-local", {
       method: "POST",
-      body: JSON.stringify({ force: false, snapshot_id: snapshot.id }),
+      body: "{}",
     });
+    await pollProgress();
     await loadRemoteBackup();
-    toast(result.result?.conflict
+    const result = response.result || {};
+    renderLocalMirrorProgress({ phase: "done", completed: result.local_count || 0, total: result.local_count || 0 });
+    window.setTimeout(() => { $("#backupSyncProgress").hidden = true; }, 1600);
+    toast(result.conflict
       ? t("remote.uploadConflict", {}, "已保留冲突版本，请选择处理方式")
-      : t("remote.syncedToRemote", {}, "本地恢复点已加密同步到服务器"));
-  } catch (error) { toast(error.message); }
-  finally { button.disabled = false; renderBackupSync(); }
+      : t("remote.syncedAllToRemote", {
+          count: result.local_count || 0,
+          uploaded: result.uploaded || 0,
+        }, `已对账 ${result.local_count || 0} 个本地备份，新上传 ${result.uploaded || 0} 个`));
+  } catch (error) {
+    let progress = { phase: "error", completed: 0, total: state.backups?.length || 0 };
+    try { progress = { ...await refreshLocalMirrorProgress(), phase: "error" }; }
+    catch (_progressError) { /* Keep the local fallback progress state. */ }
+    renderLocalMirrorProgress(progress);
+    window.setTimeout(() => { $("#backupSyncProgress").hidden = true; }, 2400);
+    toast(error.message);
+  } finally {
+    window.clearInterval(progressTimer);
+    button.disabled = false;
+    renderBackupSync();
+  }
 }
 
 async function syncRemoteToLocal() {

@@ -276,6 +276,45 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertIn("快照内作品", titles)
         self.assertNotIn("快照后作品", titles)
 
+    def test_syncs_every_local_backup_with_metadata_and_reconciles_deletions(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        a.post("/api/projects", json={"title": "第一版"})
+        first = a.post("/api/backups", json={"label": "开篇完成"}).json()
+        a.post("/api/projects", json={"title": "第二版"})
+        second = a.post("/api/backups", json={"label": "第二章完成"}).json()
+
+        synced = a.post("/api/remote/sync-local")
+        self.assertEqual(synced.status_code, 200, synced.text)
+        self.assertEqual(synced.json()["result"]["local_count"], 2)
+        self.assertEqual(synced.json()["result"]["uploaded"], 2)
+        progress = a.get("/api/remote/sync-local/progress").json()
+        self.assertFalse(progress["running"])
+        self.assertEqual(progress["phase"], "done")
+        self.assertEqual(progress["completed"], 2)
+        self.assertEqual(progress["total"], 2)
+        versions = a.get("/api/remote/versions").json()["versions"]
+        self.assertEqual(len(versions), 2)
+        by_source = {item["source_snapshot_id"]: item for item in versions}
+        self.assertEqual(set(by_source), {first["id"], second["id"]})
+        self.assertEqual(by_source[first["id"]]["label"], "开篇完成")
+        self.assertEqual(by_source[first["id"]]["source_created_at"], first["created_at"])
+        self.assertEqual(by_source[first["id"]]["source_reason"], "manual")
+        self.assertEqual(by_source[first["id"]]["device_name"], "device-A")
+        self.assertRegex(by_source[first["id"]]["content_sha256"], r"^[0-9a-f]{64}$")
+
+        repeated = a.post("/api/remote/sync-local")
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertEqual(repeated.json()["result"]["uploaded"], 0)
+        self.assertEqual(len(a.get("/api/remote/versions").json()["versions"]), 2)
+
+        self.assertEqual(a.delete(f"/api/backups/{first['id']}").status_code, 204)
+        reconciled = a.post("/api/remote/sync-local")
+        self.assertEqual(reconciled.status_code, 200, reconciled.text)
+        self.assertEqual(reconciled.json()["result"]["removed"], 1)
+        remaining = a.get("/api/remote/versions").json()["versions"]
+        self.assertEqual([item["source_snapshot_id"] for item in remaining], [second["id"]])
+
     def test_legacy_passphrase_check_no_longer_blocks_api_key_setup(self):
         import urllib.request
 

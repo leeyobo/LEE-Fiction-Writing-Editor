@@ -748,6 +748,14 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-sync-status { margin-bottom: 14px; padding: 11px 13px; border: 1px solid #d4e0f0; border-radius: 10px; color: #3d5b82; background: #f4f8fd; font-size: 12px; line-height: 1.5; }
 .backup-sync-status.ok { color: #216445; border-color: #afe0c5; background: #edf9f2; }
 .backup-sync-status.warning { color: #805817; border-color: #efd397; background: #fff9eb; }
+.backup-sync-progress { display: grid; gap: 7px; margin-bottom: 12px; padding: 12px 14px; border: 1px solid #b9d2f4; border-radius: 11px; background: #f4f8ff; }
+.backup-sync-progress[hidden] { display: none; }
+.backup-sync-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #35577f; font-size: 12px; font-weight: 700; }
+.backup-sync-progress-heading span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-sync-progress-heading strong { flex: 0 0 auto; color: #1d4ed8; font-size: 12px; }
+.backup-sync-progress-track { height: 8px; overflow: hidden; border-radius: 999px; background: #dce8f8; }
+.backup-sync-progress-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#2563eb,#5b8def); box-shadow: 0 0 10px rgba(37,99,235,.24); transition: width .24s ease; }
+.backup-sync-progress small { color: #7086a4; font-size: 10px; text-align: right; }
 .backup-sync-flow { display: grid; grid-template-columns: minmax(0,1fr) 56px minmax(0,1fr); align-items: stretch; gap: 12px; margin: auto 0; }
 .backup-sync-side { display: grid; justify-items: center; gap: 10px; padding: 22px 18px; border: 1px solid var(--line); border-radius: 14px; background: #f8fbff; text-align: center; }
 .backup-sync-side small { color: var(--muted); font-size: 11px; font-weight: 700; }
@@ -997,6 +1005,11 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .backup-sync-status { color: #bfdbfe; border-color: #3b506f; background: #1e2a3e; }
 .night-mode .backup-sync-status.ok { color: #86efac; border-color: #246548; background: #142f29; }
 .night-mode .backup-sync-status.warning { color: #f6ce83; border-color: #765a2a; background: #352b1d; }
+.night-mode .backup-sync-progress { border-color: #3b506f; background: #1e2a3e; }
+.night-mode .backup-sync-progress-heading { color: #dbeafe; }
+.night-mode .backup-sync-progress-heading strong { color: #93c5fd; }
+.night-mode .backup-sync-progress-track { background: #31445f; }
+.night-mode .backup-sync-progress small { color: #9fb2cb; }
 .night-mode .remote-config { border-color: #3b506f; background: #18283c; }
 .night-mode .remote-config[open] summary { border-color: #3b506f; }
 .night-mode .remote-config summary { color: #dbeafe; }
