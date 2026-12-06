@@ -536,10 +536,13 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .color-picker { display: flex; gap: 10px; margin: 4px 0 22px; }
 .color-picker button { width: 25px; height: 25px; border: 3px solid white; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
 .color-picker button.active { box-shadow: 0 0 0 2px var(--accent); }
-.wide-button, .danger-button { width: 100%; border-radius: 9px; padding: 10px; cursor: pointer; }
+.wide-button, .danger-button { width: 100%; min-height: 38px; border-radius: 9px; padding: 10px 14px; cursor: pointer; font-weight: 650; transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease, opacity .16s ease; }
 .wide-button { border: 0; color: white; background: var(--accent); }
+.wide-button:not(:disabled):hover { transform: translateY(-1px); background: var(--accent-strong); box-shadow: 0 6px 16px rgba(37,99,235,.24); }
+.wide-button:not(:disabled):active { transform: translateY(0) scale(.98); box-shadow: none; }
 .wide-button:disabled { opacity: .45; cursor: not-allowed; }
 .danger-button { margin-top: 8px; border: 1px solid #f0cdd1; color: #c64e5b; background: #fff; }
+.danger-button:not(:disabled):hover { color: #a72f40; border-color: #e9a7b0; background: #fff0f2; }
 
 .modal { width: min(520px, calc(100% - 32px)); border: 0; border-radius: 18px; padding: 0; color: var(--ink); box-shadow: 0 30px 90px rgba(20,22,40,.24); }
 .modal::backdrop { background: rgba(24,26,42,.46); backdrop-filter: blur(3px); }
@@ -628,8 +631,28 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .chapter-export-mode-field { max-width: 330px; margin: 0 0 8px !important; }
 .chapter-export-mode-field[hidden] { display: none; }
 .chapter-export-mode-field > span { color: #526783; font-size: 11px; }
+.primary-button, .secondary-button, .danger-inline, .danger-confirm-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease, opacity .16s ease;
+}
 .primary-button, .new-project-row button { border: 0; color: white; background: var(--accent-strong); }
-.secondary-button { border: 1px solid var(--line); background: white; }
+.primary-button:not(:disabled):hover { transform: translateY(-1px); background: #1745bd; box-shadow: 0 6px 16px rgba(37,99,235,.24); }
+.primary-button:not(:disabled):active { transform: translateY(0) scale(.98); box-shadow: 0 2px 7px rgba(37,99,235,.18); }
+.secondary-button { color: #3f5d84; border: 1px solid var(--line); background: white; }
+.secondary-button:not(:disabled):hover { transform: translateY(-1px); color: #1d4ed8; border-color: #9bbaf0; background: #eef5ff; box-shadow: 0 5px 13px rgba(31,64,120,.12); }
+.secondary-button:not(:disabled):active { transform: translateY(0) scale(.98); box-shadow: none; }
+.primary-button:disabled, .secondary-button:disabled, .danger-inline:disabled { cursor: not-allowed; opacity: .5; box-shadow: none; }
 .connection-result { min-height: 20px; margin: -4px 0 10px; color: var(--muted); font-size: 12px; }
 .connection-result.ok { color: #3e8c61; }.connection-result.error { color: #c64e5b; }
 .note-modal { width: min(620px, calc(100% - 32px)); }
@@ -644,7 +667,9 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .lock-option { display: flex !important; grid-template-columns: 18px 1fr; align-items: center; }
 .lock-option input { width: auto; }
 .note-actions { justify-content: space-between; }
-.danger-inline { border: 1px solid #f0cdd1; color: #c64e5b; background: white; }
+.danger-inline { border: 1px solid #efc7cd; color: #b9384a; background: #fff8f9; }
+.danger-inline:not(:disabled):hover { transform: translateY(-1px); color: #a72f40; border-color: #e9a7b0; background: #fff0f2; box-shadow: 0 5px 13px rgba(183,61,78,.11); }
+.danger-inline:not(:disabled):active { transform: translateY(0) scale(.98); box-shadow: none; }
 .edge-modal textarea { resize: vertical; line-height: 1.65; }
 .edge-actions { align-items: center; }
 .edge-actions .danger-inline { margin-right: auto; }
@@ -676,7 +701,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .confirm-summary { margin: 0 0 8px; color: #2f3850; font-size: 15px; font-weight: 700; line-height: 1.6; }
 .confirm-danger-copy { margin: 12px 0 5px; color: #b52f42; font-size: 13px; font-weight: 700; }
 .danger-confirm-button { border: 0; color: white; background: #c43e50; }
-.danger-confirm-button:hover { background: #aa2d3f; }
+.danger-confirm-button:not(:disabled):hover { transform: translateY(-1px); background: #aa2d3f; box-shadow: 0 6px 16px rgba(170,45,63,.22); }
+.danger-confirm-button:not(:disabled):active { transform: translateY(0) scale(.98); box-shadow: none; }
 .danger-confirm-button:disabled { opacity: .55; cursor: wait; }
 .chapter-link-list { display: grid; gap: 12px; max-height: 360px; margin-bottom: 14px; overflow: auto; }
 .chapter-link-volume { display: grid; gap: 7px; }
@@ -1011,6 +1037,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 
 .night-mode .preference-action, .night-mode .backup-item, .night-mode .backup-item-actions button, .night-mode .backup-status-card { color: #dbeafe; border-color: #3b506f; background: #1e2a3e; }
 .night-mode .preference-action:hover, .night-mode .backup-item-actions button:hover { border-color: #5275a8; background: #263d5e; }
+.night-mode .secondary-button { color: #c4d2e5; border-color: #3b506f; background: #1e2a3e; }
+.night-mode .secondary-button:not(:disabled):hover { color: #bfdbfe; border-color: #5275a8; background: #263d5e; }
+.night-mode .danger-inline { color: #f2a8b3; border-color: #70404b; background: #321f2a; }
+.night-mode .danger-inline:not(:disabled):hover { color: #fecdd3; border-color: #975261; background: #472633; }
 .night-mode .backup-status-card strong, .night-mode .backup-item-heading strong { color: #dbeafe; }
 .night-mode .backup-policy { color: #afbed3; background: #1e2a3e; }
 .night-mode .backup-empty { border-color: #405777; }
