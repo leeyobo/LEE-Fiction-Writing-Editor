@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v97-remote-backup";
+const DESKTOP_ASSET_BUILD = "v100-instant-node-placement";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -80,6 +80,7 @@ const state = {
   backups: [],
   backupInfo: null,
   pendingBackupAction: null,
+  backupView: "local",
   remoteInfo: null,
   remoteVersions: [],
 };
@@ -132,6 +133,11 @@ function normalizedServerUrl(value = state.config.serverUrl) {
   return value.trim().replace(/\/+$/, "");
 }
 
+function apiBaseUrl(path = "") {
+  const desktopLocalPath = /^\/api\/(?:backups|remote|recovery)(?:\/|$)/.test(path);
+  return isDesktopRuntime() && desktopLocalPath ? desktopApiUrl : normalizedServerUrl();
+}
+
 function versionParts(version) {
   return String(version || "").split(".").slice(0, 3).map(part => Number.parseInt(part, 10) || 0);
 }
@@ -163,9 +169,12 @@ function apiErrorMessage(data, statusCode) {
 }
 
 async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-  if (state.config.apiKey) headers.Authorization = `Bearer ${state.config.apiKey}`;
-  const send = () => fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
+  const send = () => {
+    const baseUrl = apiBaseUrl(path);
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (state.config.apiKey && baseUrl === normalizedServerUrl()) headers.Authorization = `Bearer ${state.config.apiKey}`;
+    return fetch(`${baseUrl}${path}`, { ...options, headers });
+  };
   const unavailable = () => new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
   let response;
   try {
@@ -173,7 +182,8 @@ async function api(path, options = {}) {
   } catch (error) {
     // Reads are safe to repeat while the desktop shell restarts the backend.
     const readOnly = !options.method || options.method.toUpperCase() === "GET";
-    if (!readOnly || !await recoverDesktopBackend()) throw unavailable();
+    const localDesktopRequest = apiBaseUrl(path) === desktopApiUrl;
+    if (!readOnly || !await recoverDesktopBackend(30, localDesktopRequest)) throw unavailable();
     try {
       response = await send();
     } catch (_) {
@@ -187,11 +197,12 @@ async function api(path, options = {}) {
 }
 
 async function apiBlob(path, options = {}) {
+  const baseUrl = apiBaseUrl(path);
   const headers = { ...(options.headers || {}) };
-  if (state.config.apiKey) headers.Authorization = `Bearer ${state.config.apiKey}`;
+  if (state.config.apiKey && baseUrl === normalizedServerUrl()) headers.Authorization = `Bearer ${state.config.apiKey}`;
   let response;
   try {
-    response = await fetch(`${normalizedServerUrl()}${path}`, { ...options, headers });
+    response = await fetch(`${baseUrl}${path}`, { ...options, headers });
   } catch (_) {
     throw new Error(t("connection.unavailable", {}, "无法连接服务器，请检查地址、HTTPS 与跨域设置"));
   }
@@ -602,12 +613,45 @@ async function loadBackups() {
   state.backups = result.backups || [];
   renderBackups();
   syncAutomaticBackupControls();
+  renderBackupSync();
 }
 
-async function openBackupManager() {
+function showBackupView(view) {
+  const allowed = new Set(["local", "remote", "sync"]);
+  state.backupView = allowed.has(view) && (isDesktopRuntime() || view === "local") ? view : "local";
+  for (const button of $$("[data-backup-view]")) {
+    const active = button.dataset.backupView === state.backupView;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  }
+  $("#localBackupControls").hidden = state.backupView !== "local";
+  $("#localBackupPane").hidden = state.backupView !== "local";
+  $("#remoteBackupPane").hidden = state.backupView !== "remote";
+  $("#backupSyncPane").hidden = state.backupView !== "sync";
+}
+
+function openRemoteConfig() {
+  if (!isDesktopRuntime()) return;
+  renderRemoteBackup();
+  if (!$("#remoteBackupDialog").open) $("#remoteBackupDialog").showModal();
+  window.setTimeout(() => $("#remoteServerUrl")?.focus(), 0);
+}
+
+async function setBackupView(view, { promptForConfig = true } = {}) {
+  showBackupView(view);
+  if (state.backupView === "local") {
+    await loadBackups();
+    renderBackupSync();
+    return;
+  }
+  await loadRemoteBackup();
+  if (promptForConfig && !state.remoteInfo?.config?.configured) openRemoteConfig();
+}
+
+async function openBackupManager(view = "local") {
   $("#appSettingsDialog").close();
   if (!$("#backupDialog").open) $("#backupDialog").showModal();
-  try { await loadBackups(); } catch (error) { toast(error.message); }
+  try { await setBackupView(typeof view === "string" ? view : "local"); } catch (error) { toast(error.message); }
 }
 
 function remoteStatusLabel(status) {
@@ -634,13 +678,9 @@ function renderRemoteBackup() {
   $("#remoteKeepVersions").value = String(config.keep_versions || 20);
   $("#remoteAutoUpload").checked = config.auto_upload !== false;
   $("#remoteApiKey").value = "";
-  $("#remotePassphrase").value = "";
   $("#remoteApiKey").placeholder = config.has_api_key
     ? t("remote.secretKept", {}, "已保存；留空保持不变")
-    : t("remote.apiKeyOptional", {}, "服务器未设置时可留空");
-  $("#remotePassphrase").placeholder = config.has_passphrase
-    ? t("remote.secretKept", {}, "已保存；留空保持不变")
-    : t("remote.passphrasePlaceholder", {}, "至少 8 个字符；请妥善保存");
+    : t("remote.apiKeyRequired", {}, "首次配置必须填写服务器 API Key");
   $("#uploadRemoteButton").disabled = !config.configured || Boolean(info.conflict);
   $("#clearRemoteConfigButton").disabled = !config.configured;
 
@@ -652,6 +692,42 @@ function renderRemoteBackup() {
       <div class="backup-item-actions"><button data-remote-action="restore" type="button">${escapeHtml(t("remote.downloadRestore", {}, "下载并恢复"))}</button><button class="backup-delete" data-remote-action="delete" type="button"${item.status === "head" ? " disabled" : ""}>${escapeHtml(t("common.delete", {}, "删除"))}</button></div>
     </article>`).join("")
     : `<div class="backup-empty">${escapeHtml(config.configured ? t("remote.noVersions", {}, "服务器上还没有远程版本。") : t("remote.configureFirst", {}, "填写服务器与加密设置后，即可创建第一份远程备份。"))}</div>`;
+  renderBackupSync();
+}
+
+function latestRemoteHead() {
+  return (state.remoteVersions || []).find(item => item.status === "head") || state.remoteVersions?.[0] || null;
+}
+
+function renderBackupSync() {
+  const info = state.remoteInfo || {};
+  const configured = Boolean(info.config?.configured);
+  const latestLocal = state.backups?.[0] || null;
+  const latestRemote = latestRemoteHead();
+  let message = t("remote.notConfigured", {}, "尚未配置服务器连接");
+  let mode = "warning";
+  if (configured && info.conflict) {
+    message = t("remote.syncConflict", {}, "检测到冲突，请先在“服务器备份”中选择处理方式。");
+    mode = "warning";
+  } else if (configured && !latestRemote) {
+    message = t("remote.syncRemoteEmpty", {}, "服务器还没有备份，可将最新本地恢复点上传。");
+    mode = "ready";
+  } else if (configured && info.pending_changes) {
+    message = t("remote.syncLocalPending", {}, "本地存在尚未同步的修改，请选择同步方向。");
+    mode = "warning";
+  } else if (configured && latestRemote?.id === info.last_synced_version) {
+    message = t("remote.syncCurrent", {}, "本机与服务器处于同一同步基线。");
+    mode = "ok";
+  } else if (configured) {
+    message = t("remote.syncDifferent", {}, "本地与服务器版本不同，请确认后选择同步方向。");
+    mode = "warning";
+  }
+  $("#backupSyncStatus").className = `backup-sync-status ${mode}`;
+  $("#backupSyncStatus").textContent = message.trim();
+  $("#syncLocalVersion").textContent = latestLocal ? formatBackupDate(latestLocal.created_at) : t("remote.noLocalBackup", {}, "暂无本地备份");
+  $("#syncRemoteVersion").textContent = latestRemote ? formatBackupDate(latestRemote.created_at) : t("remote.noRemoteBackup", {}, "暂无服务器备份");
+  $("#syncLocalToRemoteButton").disabled = !configured || Boolean(info.conflict);
+  $("#syncRemoteToLocalButton").disabled = !configured || Boolean(info.conflict) || !latestRemote;
 }
 
 async function loadRemoteBackup() {
@@ -671,9 +747,7 @@ async function loadRemoteBackup() {
 
 async function openRemoteBackup() {
   if (!isDesktopRuntime()) return;
-  $("#appSettingsDialog").close();
-  if (!$("#remoteBackupDialog").open) $("#remoteBackupDialog").showModal();
-  try { await loadRemoteBackup(); } catch (error) { toast(error.message); }
+  await openBackupManager("remote");
 }
 
 async function saveRemoteConfig() {
@@ -686,14 +760,15 @@ async function saveRemoteConfig() {
     keep_versions: Number($("#remoteKeepVersions").value),
   };
   const apiKey = $("#remoteApiKey").value.trim();
-  const passphrase = $("#remotePassphrase").value;
   if (apiKey) payload.api_key = apiKey;
-  if (passphrase) payload.passphrase = passphrase;
   button.disabled = true;
   try {
     await api("/api/remote/config", { method: "PUT", body: JSON.stringify(payload) });
     await api("/api/remote/connect", { method: "POST", body: "{}" });
     await loadRemoteBackup();
+    $("#remoteBackupDialog").close();
+    if (!$("#backupDialog").open) $("#backupDialog").showModal();
+    showBackupView(state.backupView === "local" ? "remote" : state.backupView);
     toast(t("remote.connectionOk", {}, "远程保管库连接成功"));
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
@@ -733,10 +808,53 @@ async function restoreRemoteVersion(versionId) {
   try {
     const snapshot = await api(`/api/remote/versions/${encodeURIComponent(versionId)}/download`, { method: "POST", body: "{}" });
     await loadBackups();
-    $("#remoteBackupDialog").close();
     if (!$("#backupDialog").open) $("#backupDialog").showModal();
+    showBackupView("local");
     await openBackupConfirmation("restore", snapshot.id);
   } catch (error) { toast(error.message); }
+}
+
+async function syncLocalToRemote() {
+  if (!state.remoteInfo?.config?.configured) {
+    openRemoteConfig();
+    return;
+  }
+  const button = $("#syncLocalToRemoteButton");
+  button.disabled = true;
+  try {
+    await flushPendingProjectEdits();
+    let snapshot = state.backups?.[0];
+    if (!snapshot) {
+      snapshot = await api("/api/backups", { method: "POST", body: JSON.stringify({ label: t("remote.syncSnapshotLabel", {}, "同步到服务器") }) });
+    }
+    const result = await api("/api/remote/upload", {
+      method: "POST",
+      body: JSON.stringify({ force: false, snapshot_id: snapshot.id }),
+    });
+    await loadRemoteBackup();
+    toast(result.result?.conflict
+      ? t("remote.uploadConflict", {}, "已保留冲突版本，请选择处理方式")
+      : t("remote.syncedToRemote", {}, "本地恢复点已加密同步到服务器"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; renderBackupSync(); }
+}
+
+async function syncRemoteToLocal() {
+  if (!state.remoteInfo?.config?.configured) {
+    openRemoteConfig();
+    return;
+  }
+  const version = latestRemoteHead();
+  if (!version) return;
+  const button = $("#syncRemoteToLocalButton");
+  button.disabled = true;
+  try {
+    await api(`/api/remote/versions/${encodeURIComponent(version.id)}/download`, { method: "POST", body: "{}" });
+    await loadBackups();
+    showBackupView("local");
+    toast(t("remote.syncedToLocal", {}, "服务器版本已下载到本地备份，可预览后恢复"));
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; renderBackupSync(); }
 }
 
 async function deleteRemoteVersion(versionId) {
@@ -749,7 +867,7 @@ async function deleteRemoteVersion(versionId) {
 }
 
 async function clearRemoteConfig() {
-  if (!window.confirm(t("remote.disconnectConfirm", {}, "移除此设备上的服务器地址、API Key 和加密口令？服务器上的备份不会删除。"))) return;
+  if (!window.confirm(t("remote.disconnectConfirm", {}, "移除此设备上的服务器地址和 API Key？服务器上的备份不会删除。"))) return;
   try {
     await api("/api/remote/config", { method: "DELETE" });
     state.remoteVersions = [];
@@ -2083,6 +2201,9 @@ async function boot() {
   bindEvents();
   $("#openLogFolderButton").hidden = !isDesktopRuntime();
   $("#openRemoteBackupButton").hidden = !isDesktopRuntime();
+  for (const button of $$("[data-backup-view]")) {
+    button.hidden = !isDesktopRuntime() && button.dataset.backupView !== "local";
+  }
   await watchDesktopBackend();
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
@@ -2152,8 +2273,8 @@ async function syncDesktopBackendUrl(attempts = 1) {
   return false;
 }
 
-async function recoverDesktopBackend(maxAttempts = 30) {
-  if (!isDesktopRuntime() || normalizedServerUrl() !== desktopApiUrl) return false;
+async function recoverDesktopBackend(maxAttempts = 30, forceLocal = false) {
+  if (!isDesktopRuntime() || (!forceLocal && normalizedServerUrl() !== desktopApiUrl)) return false;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     await syncDesktopBackendUrl();
     try {
@@ -2607,7 +2728,7 @@ function renderMap() {
     const notes = state.project.notes.filter(note => note.node_id === node.id);
     const noteCards = notes.map(note => `<div class="node-note-card ${note.locked ? "locked" : ""}" data-note-id="${note.id}" title="点击编辑便签">${escapeHtml(note.content)}</div>`).join("");
     const selected = node.id === state.selectedNodeId || state.selectedNodeIds.has(node.id);
-    return `<article class="story-node shape-${node.shape} ${selected ? "selected" : ""}" data-node-id="${node.id}" data-color="${node.color}" style="left:${node.x}px;top:${node.y}px" tabindex="0">
+    return `<article class="story-node shape-${node.shape} ${selected ? "selected" : ""} ${node.pending ? "node-pending" : ""}" data-node-id="${node.id}" data-color="${node.color}" style="left:${node.x}px;top:${node.y}px" tabindex="0"${node.pending ? ' aria-busy="true"' : ""}>
     ${nodePortMarkup(node.shape)}
     <button class="node-menu-button" type="button" title="节点操作">•••</button>
     ${notes.length ? `<div class="node-notes-popover has-notes ${notes.some(note => note.locked) ? "has-locked" : ""}">${noteCards}</div>` : ""}
@@ -4386,21 +4507,69 @@ async function addNode(type = "plot", shape = "rounded", position = null) {
   ensureCanvasState();
   const x = position?.x ?? viewport.clientWidth / 2 - state.camera.x - 84 + (Math.random() - .5) * 100;
   const y = position?.y ?? viewport.clientHeight / 2 - state.camera.y - 50 + (Math.random() - .5) * 80;
+  const shapeNames = {
+    rectangle: "新流程", rounded: "新节点", diamond: "新判断", circle: "新节点",
+    ellipse: "开始 / 结束", parallelogram: "输入 / 输出", hexagon: "新准备",
+    document: "新文档", cylinder: "新数据",
+  };
+  const project = state.project;
+  const projectId = project.id;
+  const mapId = state.activeMapId;
+  const temporaryId = `pending-node-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const timestamp = new Date().toISOString();
+  const optimisticNode = {
+    id: temporaryId,
+    project_id: projectId,
+    map_id: mapId,
+    label: tr(shapeNames[shape] || "新节点"),
+    note: "",
+    node_type: type,
+    shape,
+    color: nodeTypeColors[type],
+    x,
+    y,
+    chapter_id: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+    pending: true,
+  };
+  project.nodes.push(optimisticNode);
+  state.selectedNodeId = temporaryId;
+  state.selectedNodeIds = new Set([temporaryId]);
+  state.selectedEdgeId = null;
+  state.selectedEdgeIds.clear();
+  expandCanvasBoundsForNodes();
+  renderMap();
   try {
-    const shapeNames = {
-      rectangle: "新流程", rounded: "新节点", diamond: "新判断", circle: "新节点",
-      ellipse: "开始 / 结束", parallelogram: "输入 / 输出", hexagon: "新准备",
-      document: "新文档", cylinder: "新数据",
-    };
-    const node = await api(`/api/projects/${state.project.id}/nodes`, { method: "POST", body: JSON.stringify({ label: tr(shapeNames[shape] || "新节点"), node_type: type, shape, color: nodeTypeColors[type], x, y, note: "", chapter_id: null, map_id: state.activeMapId }) });
-    state.project.nodes.push(node);
-    state.selectedNodeId = node.id;
-    state.selectedNodeIds = new Set([node.id]);
-    state.selectedEdgeId = null;
-    state.selectedEdgeIds.clear();
-    expandCanvasBoundsForNodes();
-    renderMap();
-  } catch (error) { toast(error.message); }
+    const node = await api(`/api/projects/${projectId}/nodes`, {
+      method: "POST",
+      body: JSON.stringify({
+        label: optimisticNode.label,
+        node_type: type,
+        shape,
+        color: optimisticNode.color,
+        x,
+        y,
+        note: "",
+        chapter_id: null,
+        map_id: mapId,
+      }),
+    });
+    const index = project.nodes.findIndex(item => item.id === temporaryId);
+    if (index >= 0) project.nodes[index] = node;
+    if (state.selectedNodeId === temporaryId) state.selectedNodeId = node.id;
+    if (state.selectedNodeIds.has(temporaryId)) {
+      state.selectedNodeIds.delete(temporaryId);
+      state.selectedNodeIds.add(node.id);
+    }
+    if (state.project === project && state.activeMapId === mapId) renderMap();
+  } catch (error) {
+    project.nodes = project.nodes.filter(item => item.id !== temporaryId);
+    if (state.selectedNodeId === temporaryId) state.selectedNodeId = null;
+    state.selectedNodeIds.delete(temporaryId);
+    if (state.project === project && state.activeMapId === mapId) renderMap();
+    toast(error.message);
+  }
 }
 
 function selectNodeForActions(nodeId) {
@@ -5469,9 +5638,17 @@ function bindEvents() {
   $("#appSettingsButton").addEventListener("click", () => $("#appSettingsDialog").showModal());
   $("#openBackupManagerButton")?.addEventListener("click", openBackupManager);
   $("#openRemoteBackupButton")?.addEventListener("click", openRemoteBackup);
+  $(".backup-source-tabs")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-backup-view]");
+    if (!button) return;
+    setBackupView(button.dataset.backupView).catch(error => toast(error.message));
+  });
   $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
+  $("#configureRemoteButton")?.addEventListener("click", openRemoteConfig);
   $("#saveRemoteConfigButton")?.addEventListener("click", saveRemoteConfig);
   $("#uploadRemoteButton")?.addEventListener("click", uploadRemoteBackup);
+  $("#syncLocalToRemoteButton")?.addEventListener("click", syncLocalToRemote);
+  $("#syncRemoteToLocalButton")?.addEventListener("click", syncRemoteToLocal);
   $("#refreshRemoteButton")?.addEventListener("click", () => loadRemoteBackup().catch(error => toast(error.message)));
   $("#keepBothRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("keep_both"));
   $("#overwriteRemoteButton")?.addEventListener("click", () => resolveRemoteConflict("overwrite_remote"));

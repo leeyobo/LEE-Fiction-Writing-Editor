@@ -255,51 +255,70 @@
 
     <dialog id="backupDialog" class="modal backup-modal">
       <form method="dialog">
-        <div class="modal-heading"><div><p class="eyebrow">LOCAL RECOVERY</p><h2 data-i18n="backups.title">备份与恢复</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
-        <div class="backup-status-wrap">
-          <div id="backupProtectionCard" class="backup-status-card backup-protection-card"><small>自动保护</small><div id="backupToggleControls" class="backup-toggle-controls">
-            <label id="scheduledBackupToggle" class="backup-toggle"><input id="automaticBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.scheduledShort">定时</span></label>
-            <button id="backupIntervalChip" class="backup-interval-chip" type="button" hidden></button>
-            <label id="changeBackupToggle" class="backup-toggle"><input id="changeBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.changeShort">修改</span></label>
-            <label id="exitBackupToggle" class="backup-toggle"><input id="exitBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.exitShort">退出</span></label>
-            <label id="startupBackupToggle" class="backup-toggle"><input id="startupBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.startupShort">启动</span></label>
-            <label id="importBackupToggle" class="backup-toggle"><input id="importBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.importShort">导入前</span></label>
-          </div></div>
-          <div id="backupStatus" class="backup-status" aria-live="polite"></div>
-        </div>
-        <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="changeBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.changeLocation">修改备份位置</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button><button id="importBackupPackageButton" class="secondary-button" type="button" data-i18n="backups.importPackage">导入备份包</button><input id="backupPackageInput" type="file" accept=".leeproj,application/zip" hidden></div>
-        <div class="backup-location"><span data-i18n="backups.location">当前备份位置</span><code id="backupDirectoryPath">—</code></div>
-        <p id="backupPolicy" class="backup-policy" data-i18n="backups.policy">保护快照不受开关影响</p>
-        <div id="backupList" class="backup-list"></div>
+        <div class="modal-heading backup-center-heading"><div><p id="backupCenterEyebrow" class="eyebrow">BACKUP CENTER</p><h2 data-i18n="backups.title">备份与恢复</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <section id="localBackupControls">
+          <div class="backup-status-wrap">
+            <div id="backupProtectionCard" class="backup-status-card backup-protection-card"><small>自动保护</small><div id="backupToggleControls" class="backup-toggle-controls">
+              <label id="scheduledBackupToggle" class="backup-toggle"><input id="automaticBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.scheduledShort">定时</span></label>
+              <button id="backupIntervalChip" class="backup-interval-chip" type="button" hidden></button>
+              <label id="changeBackupToggle" class="backup-toggle"><input id="changeBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.changeShort">修改</span></label>
+              <label id="exitBackupToggle" class="backup-toggle"><input id="exitBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.exitShort">退出</span></label>
+              <label id="startupBackupToggle" class="backup-toggle"><input id="startupBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.startupShort">启动</span></label>
+              <label id="importBackupToggle" class="backup-toggle"><input id="importBackupEnabled" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.importShort">导入前</span></label>
+            </div></div>
+            <div id="backupStatus" class="backup-status" aria-live="polite"></div>
+          </div>
+          <div class="backup-toolbar"><button id="createBackupButton" class="primary-button" type="button" data-i18n="backups.create">立即备份</button><button id="openBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.openFolder">打开备份文件夹</button><button id="changeBackupFolderButton" class="secondary-button" type="button" data-i18n="backups.changeLocation">修改备份位置</button><button id="refreshBackupsButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button><button id="importBackupPackageButton" class="secondary-button" type="button" data-i18n="backups.importPackage">导入备份包</button><input id="backupPackageInput" type="file" accept=".leeproj,application/zip" hidden></div>
+          <div class="backup-location"><span data-i18n="backups.location">当前备份位置</span><code id="backupDirectoryPath">—</code></div>
+          <p id="backupPolicy" class="backup-policy" data-i18n="backups.policy">保护快照不受开关影响</p>
+        </section>
+        <nav class="backup-source-tabs" role="tablist" aria-label="备份来源">
+          <button class="active" type="button" role="tab" aria-controls="localBackupPane" data-backup-view="local" data-i18n="backups.localTab">本地备份</button>
+          <button type="button" role="tab" aria-controls="remoteBackupPane" data-backup-view="remote" data-i18n="backups.remoteTab">服务器备份</button>
+          <button type="button" role="tab" aria-controls="backupSyncPane" data-backup-view="sync" data-i18n="backups.syncTab">本地与服务器同步</button>
+        </nav>
+        <section id="localBackupPane" class="backup-pane" role="tabpanel">
+          <div id="backupList" class="backup-list"></div>
+        </section>
+        <section id="remoteBackupPane" class="backup-pane" role="tabpanel" hidden>
+          <div id="remoteSummary" class="remote-summary" aria-live="polite"></div>
+          <section id="remoteConflictCard" class="remote-conflict" hidden>
+            <strong data-i18n="remote.conflictTitle">检测到多设备修改</strong>
+            <p data-i18n="remote.conflictHint">远程最新版与本机基线不同，本机上传已保存为冲突版本，没有覆盖任何一方。</p>
+            <div class="remote-conflict-actions"><button id="keepBothRemoteButton" class="primary-button" type="button" data-i18n="remote.keepBoth">保留两边并生成冲突副本</button><button id="overwriteRemoteButton" class="danger-inline" type="button" data-i18n="remote.overwrite">用本机版本覆盖远程最新版</button></div>
+          </section>
+          <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
+          <div id="remoteVersionList" class="backup-list remote-version-list"></div>
+        </section>
+        <section id="backupSyncPane" class="backup-pane" role="tabpanel" hidden>
+          <div id="backupSyncStatus" class="backup-sync-status" aria-live="polite"></div>
+          <div class="backup-sync-flow">
+            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">⌂</span><small data-i18n="backups.localTab">本地备份</small><strong id="syncLocalVersion">—</strong><button id="syncLocalToRemoteButton" class="primary-button" type="button" data-i18n="remote.syncLocalToRemote">本地备份到服务器</button></article>
+            <div class="backup-sync-arrows" aria-hidden="true"><span>→</span><span>←</span></div>
+            <article class="backup-sync-side"><span class="backup-sync-icon" aria-hidden="true">☁</span><small data-i18n="backups.remoteTab">服务器备份</small><strong id="syncRemoteVersion">—</strong><button id="syncRemoteToLocalButton" class="secondary-button" type="button" data-i18n="remote.syncRemoteToLocal">服务器下载到本地备份</button></article>
+          </div>
+          <p class="backup-policy" data-i18n="remote.syncSafety">服务器版本会先下载为本地恢复点；只有经过预览和确认后，才会恢复到当前数据库。</p>
+        </section>
       </form>
     </dialog>
 
     <dialog id="remoteBackupDialog" class="modal backup-modal remote-backup-modal">
       <form method="dialog">
         <div class="modal-heading"><div><p class="eyebrow">ENCRYPTED REMOTE VAULT</p><h2 data-i18n="remote.title">远程双备份</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
-        <p class="modal-copy remote-intro" data-i18n="remote.intro">本地数据库始终是主数据。上传前在本机加密，服务器只保存无法直接读取的历史版本。</p>
-        <div id="remoteSummary" class="remote-summary" aria-live="polite"></div>
-        <section id="remoteConflictCard" class="remote-conflict" hidden>
-          <strong data-i18n="remote.conflictTitle">检测到多设备修改</strong>
-          <p data-i18n="remote.conflictHint">远程最新版与本机基线不同，本机上传已保存为冲突版本，没有覆盖任何一方。</p>
-          <div class="remote-conflict-actions"><button id="keepBothRemoteButton" class="primary-button" type="button" data-i18n="remote.keepBoth">保留两边并生成冲突副本</button><button id="overwriteRemoteButton" class="danger-inline" type="button" data-i18n="remote.overwrite">用本机版本覆盖远程最新版</button></div>
-        </section>
+        <p class="modal-copy remote-intro" data-i18n="remote.intro">本地数据库始终是主数据。API Key 同时用于连接鉴权和备份加密。</p>
         <details id="remoteConfigDetails" class="remote-config" open>
           <summary data-i18n="remote.configuration">服务器与加密设置</summary>
           <div class="remote-config-grid">
             <label class="remote-wide"><span data-i18n="remote.serverUrl">服务器地址</span><input id="remoteServerUrl" type="url" placeholder="https://backup.example.com" autocomplete="url"></label>
-            <label><span data-i18n="remote.apiKey">API Key</span><input id="remoteApiKey" type="password" autocomplete="new-password" placeholder="留空表示保持现有密钥"></label>
-            <label><span data-i18n="remote.passphrase">加密口令</span><input id="remotePassphrase" type="password" minlength="8" autocomplete="new-password" placeholder="至少 8 个字符；请妥善保存"></label>
+            <label class="remote-wide"><span data-i18n="remote.apiKey">API Key</span><input id="remoteApiKey" type="password" autocomplete="new-password" placeholder="留空表示保持现有密钥"></label>
             <label><span data-i18n="remote.deviceName">设备名称</span><input id="remoteDeviceName" maxlength="60" autocomplete="off"></label>
             <label><span data-i18n="remote.interval">自动上传间隔（分钟）</span><input id="remoteInterval" type="number" min="5" max="1440" value="30"></label>
             <label><span data-i18n="remote.keepVersions">远程保留版本数</span><input id="remoteKeepVersions" type="number" min="2" max="200" value="20"></label>
             <label class="remote-auto remote-wide"><input id="remoteAutoUpload" type="checkbox" checked><span data-i18n="remote.autoUpload">有修改时自动上传加密备份</span></label>
           </div>
-          <p class="connection-help" data-i18n="remote.passphraseWarning">口令不会上传；遗失后无法解密远程备份。留空会保持当前口令。</p>
+          <p class="connection-help" data-i18n="remote.apiKeyEncryptionHint">只需填写服务器 .env 中的 LEE_API_KEY；它同时用于鉴权和备份加密，请妥善保存。</p>
           <div class="remote-config-actions"><button id="clearRemoteConfigButton" class="danger-inline" type="button" data-i18n="remote.disconnect">移除此设备上的配置</button><span></span><button id="saveRemoteConfigButton" class="primary-button" type="button" data-i18n="remote.saveAndTest">保存并测试连接</button></div>
         </details>
-        <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
-        <div id="remoteVersionList" class="backup-list remote-version-list"></div>
       </form>
     </dialog>
 

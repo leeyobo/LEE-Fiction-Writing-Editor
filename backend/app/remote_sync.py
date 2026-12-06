@@ -27,7 +27,6 @@ from . import leeproj, vaultcrypto
 from .backups import integrity_check
 
 CONFIG_FILE = "remote-sync.json"
-CHECK_PLAINTEXT = b"leeroboer-vault-check-v1"
 CHUNK = 1024 * 1024
 
 
@@ -53,7 +52,6 @@ def _defaults() -> dict[str, Any]:
     return {
         "server_url": "",
         "api_key": "",
-        "passphrase": "",
         "device_id": uuid.uuid4().hex,
         "device_name": socket.gethostname()[:60] or "device",
         "auto_upload": True,
@@ -93,14 +91,13 @@ def save_config(database_path: Path, config: dict[str, Any]) -> None:
 
 
 def is_configured(config: dict[str, Any]) -> bool:
-    return bool(config["server_url"] and config["passphrase"])
+    return bool(config["server_url"] and config["api_key"])
 
 
 def public_config(config: dict[str, Any]) -> dict[str, Any]:
     return {
         "server_url": config["server_url"],
         "has_api_key": bool(config["api_key"]),
-        "has_passphrase": bool(config["passphrase"]),
         "device_id": config["device_id"],
         "device_name": config["device_name"],
         "auto_upload": bool(config["auto_upload"]),
@@ -122,16 +119,11 @@ def normalize_url(value: str) -> str:
 
 def update_config(database_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     config = load_config(database_path)
-    before = (config["server_url"], config["passphrase"])
+    before = (config["server_url"], config["api_key"])
     if payload.get("server_url") is not None:
         config["server_url"] = normalize_url(payload["server_url"])
     if payload.get("api_key") is not None:
         config["api_key"] = str(payload["api_key"]).strip()
-    passphrase = payload.get("passphrase")
-    if passphrase:
-        if len(passphrase) < 8:
-            raise RemoteError("REMOTE_PASSPHRASE_SHORT", "加密口令至少需要 8 个字符")
-        config["passphrase"] = passphrase
     if payload.get("device_name") is not None:
         config["device_name"] = str(payload["device_name"]).strip()[:60] or config["device_name"]
     if payload.get("auto_upload") is not None:
@@ -140,7 +132,7 @@ def update_config(database_path: Path, payload: dict[str, Any]) -> dict[str, Any
         config["interval_minutes"] = max(5, min(int(payload["interval_minutes"]), 1440))
     if payload.get("keep_versions") is not None:
         config["keep_versions"] = max(2, min(int(payload["keep_versions"]), 200))
-    if (config["server_url"], config["passphrase"]) != before:
+    if (config["server_url"], config["api_key"]) != before:
         config.update(last_synced_version="", last_uploaded_digest="", conflict=None, last_error="")
     save_config(database_path, config)
     mark_dirty()
@@ -212,40 +204,12 @@ def _json(config, method, path, **kwargs) -> Any:
 
 def _require(config: dict[str, Any]) -> None:
     if not is_configured(config):
-        raise RemoteError("REMOTE_NOT_CONFIGURED", "尚未配置远程服务器与加密口令")
-
-
-def ensure_vault_key(config: dict[str, Any]) -> None:
-    """First device stores an encrypted check blob; others verify their passphrase against it."""
-    _json(config, "GET", "/api/vault")
-    try:
-        with _http(config, "GET", "/api/vault/check") as response:
-            blob = response.read(65536)
-    except RemoteError as error:
-        if error.code != "VAULT_NO_CHECK":
-            raise
-        blob = b""
-    if not blob:
-        data = vaultcrypto.encrypt_bytes(config["passphrase"], CHECK_PLAINTEXT)
-        try:
-            _http(config, "PUT", "/api/vault/check", data=data, headers={"Content-Type": "application/octet-stream"}).close()
-            return
-        except RemoteError as error:
-            if error.code != "VAULT_CHECK_EXISTS":
-                raise
-            with _http(config, "GET", "/api/vault/check") as response:
-                blob = response.read(65536)
-    try:
-        if vaultcrypto.decrypt_bytes(config["passphrase"], blob) != CHECK_PLAINTEXT:
-            raise vaultcrypto.CryptoError("REMOTE_WRONG_PASSPHRASE", "口令错误")
-    except vaultcrypto.CryptoError as error:
-        raise RemoteError("REMOTE_WRONG_PASSPHRASE", "加密口令与服务器上已有备份不一致", 400) from error
+        raise RemoteError("REMOTE_NOT_CONFIGURED", "尚未配置远程服务器与 API Key")
 
 
 def connect(database_path: Path) -> dict[str, Any]:
     config = load_config(database_path)
     _require(config)
-    ensure_vault_key(config)
     info = _json(config, "GET", "/api/vault")
     return info
 
@@ -253,7 +217,6 @@ def connect(database_path: Path) -> dict[str, Any]:
 def list_versions(database_path: Path) -> list[dict[str, Any]]:
     config = load_config(database_path)
     _require(config)
-    ensure_vault_key(config)
     data = _json(config, "GET", "/api/vault/versions")
     items = data.get("versions", [])
     for item in items:
@@ -291,8 +254,11 @@ def upload_now(
     force: bool = False,
     trigger: str = "manual",
     api_version: str = "",
+    source_database_path: Path | None = None,
 ) -> dict[str, Any]:
     database_path = Path(database_path)
+    source_database_path = Path(source_database_path) if source_database_path else database_path
+    source_is_live = source_database_path.resolve() == database_path.resolve()
     config = load_config(database_path)
     _require(config)
     if config["conflict"] and not force:
@@ -305,7 +271,7 @@ def upload_now(
             work = Path(work_name)
             copy = work / "database.sqlite"
             with lock:
-                source = sqlite3.connect(database_path)
+                source = sqlite3.connect(source_database_path)
                 target = sqlite3.connect(copy)
                 try:
                     source.backup(target)
@@ -318,7 +284,6 @@ def upload_now(
             if trigger == "auto" and not force and digest == config["last_uploaded_digest"]:
                 _DIRTY["value"] = _DIRTY["serial"] != serial
                 return {"skipped": True}
-            ensure_vault_key(config)
             if trigger == "auto" and not config["last_synced_version"] and _json(config, "GET", "/api/vault").get("head"):
                 raise RemoteError(
                     "REMOTE_NEEDS_DECISION",
@@ -333,7 +298,7 @@ def upload_now(
                 api_version=api_version,
             )
             encrypted = work / "package.enc"
-            vaultcrypto.encrypt_file(config["passphrase"], package, encrypted)
+            vaultcrypto.encrypt_file(config["api_key"], package, encrypted)
             size = encrypted.stat().st_size
             sha = leeproj.sha256_file(encrypted)
             query = {
@@ -370,7 +335,7 @@ def upload_now(
             config["last_synced_version"] = version["id"]
             config["conflict"] = None
         save_config(database_path, config)
-        _DIRTY["value"] = _DIRTY["serial"] != serial
+        _DIRTY["value"] = (_DIRTY["serial"] != serial) if source_is_live else True
         return {"skipped": False, "conflict": result["conflict"], "version": version}
     except RemoteError as error:
         _set_error(database_path, error.message)
@@ -387,7 +352,6 @@ def download_version_package(database_path: Path, version_id: str, destination: 
     """Download + verify + decrypt a version into a .leeproj file at ``destination``."""
     config = load_config(database_path)
     _require(config)
-    ensure_vault_key(config)
     quoted = urllib.parse.quote(version_id, safe="")
     versions = {item["id"]: item for item in _json(config, "GET", "/api/vault/versions").get("versions", [])}
     meta = versions.get(version_id)
@@ -407,9 +371,12 @@ def download_version_package(database_path: Path, version_id: str, destination: 
         if digest.hexdigest() != meta.get("sha256"):
             raise RemoteError("REMOTE_DOWNLOAD_CORRUPT", "下载的数据校验失败，请重试", 502)
         try:
-            vaultcrypto.decrypt_file(config["passphrase"], encrypted, destination)
+            vaultcrypto.decrypt_file(config["api_key"], encrypted, destination)
         except vaultcrypto.CryptoError as error:
-            raise RemoteError(error.code, error.message) from error
+            raise RemoteError(
+                "REMOTE_API_KEY_DECRYPT_FAILED",
+                "无法使用当前 API Key 解密此版本；它可能是旧加密口令创建的历史备份",
+            ) from error
     return meta
 
 

@@ -1413,7 +1413,6 @@ async def vault_put_check(request: Request):
 class RemoteConfigUpdate(BaseModel):
     server_url: Optional[str] = Field(default=None, max_length=300)
     api_key: Optional[str] = Field(default=None, max_length=500)
-    passphrase: Optional[str] = Field(default=None, max_length=500)
     device_name: Optional[str] = Field(default=None, max_length=60)
     auto_upload: Optional[bool] = None
     interval_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
@@ -1422,6 +1421,7 @@ class RemoteConfigUpdate(BaseModel):
 
 class RemoteUpload(BaseModel):
     force: bool = False
+    snapshot_id: Optional[str] = None
 
 
 class RemoteResolve(BaseModel):
@@ -1500,9 +1500,21 @@ def remote_versions():
 def remote_upload(payload: RemoteUpload):
     remote_guard()
     try:
+        source_path = None
+        if payload.snapshot_id:
+            source_path = snapshot_file(DATABASE_PATH, payload.snapshot_id)
+            if not integrity_check(source_path):
+                raise coded_error(400, "BACKUP_CORRUPT", "所选本地备份已损坏，无法同步到服务器")
         result = remote_sync.upload_now(
-            DATABASE_PATH, DB_LOCK, force=payload.force, trigger="manual", api_version="0.20.0"
+            DATABASE_PATH,
+            DB_LOCK,
+            force=payload.force,
+            trigger="manual",
+            api_version="0.20.0",
+            source_database_path=source_path,
         )
+    except (FileNotFoundError, ValueError) as error:
+        raise coded_error(404, "BACKUP_NOT_FOUND", "所选本地备份不存在") from error
     except remote_sync.RemoteError as error:
         raise remote_http(error) from error
     return {**remote_status_payload(), "result": result}

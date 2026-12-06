@@ -13,6 +13,9 @@
     "language": { "label": "Interface language", "hint": "The page reloads automatically after switching languages." },
     "backups": {
       "title": "Backup & Recovery",
+      "localTab": "Local Backups",
+      "remoteTab": "Server Backups",
+      "syncTab": "Local & Server Sync",
       "settingsHint": "Manage local snapshots and safely restore your writing",
       "create": "Back Up Now",
       "automaticButton": "Automatic Backup",
@@ -77,7 +80,7 @@
     "remote": {
       "title": "Remote Backup",
       "settingsHint": "Store encrypted recovery points on your own server",
-      "intro": "The local database remains the source of truth. Backups are encrypted on this device before upload, so the server only stores unreadable historical versions.",
+      "intro": "The local database remains the source of truth. The API key is used for both authentication and backup encryption.",
       "connection": "Remote vault",
       "configured": "Configured",
       "notConfigured": "Not configured",
@@ -89,10 +92,8 @@
       "configuration": "Server and encryption settings",
       "serverUrl": "Server address",
       "apiKey": "API Key",
-      "apiKeyOptional": "Optional if the server has no key",
-      "passphrase": "Encryption passphrase",
-      "passphrasePlaceholder": "At least 8 characters; keep it safe",
-      "passphraseWarning": "The passphrase is never uploaded. If lost, remote backups cannot be decrypted. Leave it empty to keep the current passphrase.",
+      "apiKeyRequired": "The server API key is required for first-time setup",
+      "apiKeyEncryptionHint": "Enter the LEE_API_KEY from the server .env file. It is used for both authentication and backup encryption, so keep it safe.",
       "secretKept": "Saved; leave empty to keep it",
       "deviceName": "Device name",
       "interval": "Auto-upload interval (minutes)",
@@ -118,8 +119,21 @@
       "overwritten": "The remote head was updated; the previous version remains in history",
       "deleteConfirm": "Delete this remote version? It will first be moved to the server trash.",
       "deleted": "Remote version moved to the server trash",
-      "disconnectConfirm": "Remove the server address, API key, and passphrase from this device? Server backups will not be deleted.",
+      "disconnectConfirm": "Remove the server address and API key from this device? Server backups will not be deleted.",
       "disconnected": "Remote backup settings removed from this device",
+      "syncLocalToRemote": "Upload Local Backup to Server",
+      "syncRemoteToLocal": "Download Server Backup Locally",
+      "syncSafety": "Server versions are downloaded as local recovery points first. They replace the current database only after preview and confirmation.",
+      "syncConflict": "A conflict was detected. Resolve it under Server Backups first.",
+      "syncRemoteEmpty": "The server has no backups yet. You can upload the newest local recovery point.",
+      "syncLocalPending": "This device has changes that have not been synchronized. Choose a sync direction.",
+      "syncCurrent": "This device and the server share the same sync baseline.",
+      "syncDifferent": "The local and server versions differ. Review them before choosing a sync direction.",
+      "noLocalBackup": "No local backup",
+      "noRemoteBackup": "No server backup",
+      "syncSnapshotLabel": "Sync to server",
+      "syncedToRemote": "The local recovery point was encrypted and synchronized to the server",
+      "syncedToLocal": "The server version was downloaded as a local backup. Preview it before restoring.",
       "status": { "head": "Latest", "history": "History", "conflict": "Conflict" }
     },
     "diagnostics": {
@@ -193,12 +207,13 @@
       "REMOTE_DESKTOP_ONLY": "Remote backup is available only in the desktop app.",
       "REMOTE_URL_INVALID": "Enter the final server address beginning with http:// or https://.",
       "REMOTE_PASSPHRASE_SHORT": "The encryption passphrase must contain at least 8 characters.",
-      "REMOTE_NOT_CONFIGURED": "The remote server and encryption passphrase have not been configured.",
+      "REMOTE_NOT_CONFIGURED": "The remote server and API key have not been configured.",
       "REMOTE_UNREACHABLE": "The remote backup server could not be reached.",
       "REMOTE_AUTH_FAILED": "The server refused access. Check the API key.",
       "REMOTE_SERVER_NOT_VAULT": "This address is not a leeroboer remote backup server.",
       "REMOTE_SERVER_ERROR": "The remote backup server returned an error.",
       "REMOTE_WRONG_PASSPHRASE": "This passphrase does not match the backups already on the server.",
+      "REMOTE_API_KEY_DECRYPT_FAILED": "The current API key cannot decrypt this old version. It may have been created with the legacy encryption passphrase.",
       "REMOTE_BAD_FORMAT": "The remote data is not a valid encrypted backup.",
       "REMOTE_BUSY": "A remote backup is already uploading. Try again shortly.",
       "REMOTE_LOCAL_DAMAGED": "The local database failed its integrity check, so upload was cancelled.",
@@ -596,6 +611,7 @@
     ,"确认清空画布？": "Clear this canvas?"
     ,"确认继续？": "Continue?"
     ,"移动端导航": "Mobile navigation"
+    ,"备份来源": "Backup source"
     ,"空白处拖动画布 · 图形可直接操作 ·": "Drag blank space to pan · Shapes remain interactive ·"
     ,"章节正文不会删除，将保留并移动到其他故事卷。": "Chapter text will not be deleted; chapters will be moved to another volume."
     ,"章节正文不会删除；没有其他故事卷时，章节将保留为未分卷状态。": "Chapter text will not be deleted. If no other volume exists, chapters remain unassigned."

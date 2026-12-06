@@ -170,9 +170,9 @@ class RemoteSyncFlowTest(unittest.TestCase):
         main.init_db()
         return TestClient(main.app, headers={"Authorization": f"Bearer {self.API_KEY}"})
 
-    def configure(self, client, name, passphrase="a long passphrase"):
+    def configure(self, client, name, api_key=None):
         response = client.put("/api/remote/config", json={
-            "server_url": self.url, "api_key": self.API_KEY, "passphrase": passphrase,
+            "server_url": self.url, "api_key": api_key or self.API_KEY,
             "device_name": f"device-{name}",
         })
         self.assertEqual(response.status_code, 200, response.text)
@@ -191,7 +191,7 @@ class RemoteSyncFlowTest(unittest.TestCase):
         status = a.get("/api/remote").json()
         self.assertTrue(status["last_upload_at"])
         self.assertNotIn("passphrase", status["config"])
-        self.assertTrue(status["config"]["has_passphrase"])
+        self.assertTrue(status["config"]["has_api_key"])
 
         # server only holds ciphertext
         blobs = list((self.vault_dir / "versions").glob("*.bin"))
@@ -199,11 +199,11 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertTrue(blobs[0].read_bytes().startswith(vaultcrypto.MAGIC))
         self.assertNotIn(b"SQLite format 3", blobs[0].read_bytes()[:64])
 
-        # New computer: wrong passphrase rejected, right one downloads and restores.
+        # New computer: wrong API key is rejected; the shared key downloads and decrypts.
         b = self.use("B")
-        wrong = self.configure(b, "B", passphrase="not the passphrase")
-        self.assertEqual(wrong.status_code, 400)
-        self.assertEqual(wrong.json()["detail"]["code"], "REMOTE_WRONG_PASSPHRASE")
+        wrong = self.configure(b, "B", api_key="wrong-api-key")
+        self.assertEqual(wrong.status_code, 502)
+        self.assertEqual(wrong.json()["detail"]["code"], "AUTH_INVALID")
         self.assertEqual(self.configure(b, "B").status_code, 200)
         versions = b.get("/api/remote/versions").json()["versions"]
         self.assertEqual(len(versions), 1)
@@ -254,6 +254,47 @@ class RemoteSyncFlowTest(unittest.TestCase):
         history = next(item for item in versions if item["status"] == "history")
         self.assertEqual(a.delete(f"/api/remote/versions/{history['id']}").status_code, 204)
         self.assertTrue(list((self.vault_dir / "trash").glob(f"{history['id']}.*")))
+
+    def test_uploads_selected_local_snapshot_instead_of_live_database(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        a.post("/api/projects", json={"title": "快照内作品"})
+        snapshot = a.post("/api/backups", json={"label": "用于服务器同步"}).json()
+        a.post("/api/projects", json={"title": "快照后作品"})
+
+        uploaded = a.post("/api/remote/upload", json={"force": False, "snapshot_id": snapshot["id"]})
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        self.assertTrue(a.get("/api/remote").json()["pending_changes"])
+
+        b = self.use("B")
+        self.assertEqual(self.configure(b, "B").status_code, 200)
+        head = b.get("/api/remote/versions").json()["versions"][0]["id"]
+        downloaded = b.post(f"/api/remote/versions/{head}/download").json()
+        restored = b.post(f"/api/backups/{downloaded['id']}/restore", json={"confirm": True})
+        self.assertEqual(restored.status_code, 200, restored.text)
+        titles = {item["title"] for item in b.get("/api/projects").json()}
+        self.assertIn("快照内作品", titles)
+        self.assertNotIn("快照后作品", titles)
+
+    def test_legacy_passphrase_check_no_longer_blocks_api_key_setup(self):
+        import urllib.request
+
+        legacy_check = vaultcrypto.encrypt_bytes("legacy passphrase", b"leeroboer-vault-check-v1")
+        request = urllib.request.Request(
+            f"{self.url}/api/vault/check",
+            data=legacy_check,
+            method="PUT",
+            headers={
+                "Authorization": f"Bearer {self.API_KEY}",
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.status, 204)
+
+        client = self.use("A")
+        connected = self.configure(client, "A")
+        self.assertEqual(connected.status_code, 200, connected.text)
 
     def test_conflict_copy_of_same_project_edited_on_both_devices(self):
         db_a, db_b = self.devices["A"], self.devices["B"]
@@ -313,12 +354,13 @@ class RemoteSyncFlowTest(unittest.TestCase):
             client = self.use("A")
             self.assertEqual(client.get("/api/remote").status_code, 400)
 
-    def test_rejects_bad_server_url_and_short_passphrase(self):
+    def test_rejects_bad_server_url_and_requires_api_key(self):
         client = self.use("A")
         bad = client.put("/api/remote/config", json={"server_url": "ftp://x"})
         self.assertEqual(bad.json()["detail"]["code"], "REMOTE_URL_INVALID")
-        short = client.put("/api/remote/config", json={"passphrase": "short"})
-        self.assertEqual(short.json()["detail"]["code"], "REMOTE_PASSPHRASE_SHORT")
+        client.put("/api/remote/config", json={"server_url": self.url, "api_key": ""})
+        missing = client.post("/api/remote/connect")
+        self.assertEqual(missing.json()["detail"]["code"], "REMOTE_NOT_CONFIGURED")
 
 
 if __name__ == "__main__":
