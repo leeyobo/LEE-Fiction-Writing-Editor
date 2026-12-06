@@ -729,8 +729,6 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-view-controls > [data-backup-controls].active { visibility: visible; pointer-events: auto; }
 #remoteBackupControls, #backupSyncControls { display: flex; flex-direction: column; }
 #remoteBackupControls .remote-status-wrap { flex: 1 1 auto; min-height: 0; }
-#remoteBackupControls .remote-quick-controls { grid-template-columns: 1fr; }
-#remoteBackupControls #remoteIntervalChip { grid-column: 1; justify-self: stretch; text-align: center; }
 #remoteBackupControls .remote-auto-upload-help { margin: 4px 0 0; color: #71849e; font-size: 10px; line-height: 1.45; }
 #remoteBackupControls .remote-toolbar { flex: 0 0 auto; margin-bottom: 0; }
 #remotePolicy.remote-policy-warning { color: #8b5b14; background: #fff3d9; }
@@ -878,6 +876,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .modal .remote-config-grid .remote-auto { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 6px 0; }
 .modal .remote-config-grid .remote-auto input { width: auto; margin: 0; }
 .modal .remote-config-grid .remote-auto span { margin: 0; }
+.remote-trigger-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #f7faff; }
+.remote-trigger-options > strong { grid-column: 1 / -1; color: #526681; font-size: 11px; }
 .remote-config .connection-help { margin: 3px 13px 10px; }
 .remote-config-actions { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 0 13px 13px; }
 .remote-toolbar { margin-bottom: 10px; }

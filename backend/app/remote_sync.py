@@ -28,6 +28,7 @@ from .backups import integrity_check
 
 CONFIG_FILE = "remote-sync.json"
 CHUNK = 1024 * 1024
+AUTOMATIC_TRIGGERS = {"auto", "scheduled", "change", "startup", "exit", "before_import"}
 
 
 class RemoteError(Exception):
@@ -55,6 +56,11 @@ def _defaults() -> dict[str, Any]:
         "device_id": uuid.uuid4().hex,
         "device_name": socket.gethostname()[:60] or "device",
         "auto_upload": True,
+        "scheduled_upload_enabled": True,
+        "on_change_upload_enabled": False,
+        "exit_upload_enabled": False,
+        "startup_upload_enabled": False,
+        "before_import_upload_enabled": False,
         "interval_minutes": 30,
         "keep_versions": 20,
         "last_synced_version": "",
@@ -73,8 +79,11 @@ def load_config(database_path: Path) -> dict[str, Any]:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 config.update({key: loaded[key] for key in config if key in loaded})
+                if "scheduled_upload_enabled" not in loaded and "auto_upload" in loaded:
+                    config["scheduled_upload_enabled"] = bool(loaded["auto_upload"])
         except (OSError, ValueError):
             pass
+    config["auto_upload"] = bool(config["scheduled_upload_enabled"])
     return config
 
 
@@ -100,7 +109,12 @@ def public_config(config: dict[str, Any]) -> dict[str, Any]:
         "has_api_key": bool(config["api_key"]),
         "device_id": config["device_id"],
         "device_name": config["device_name"],
-        "auto_upload": bool(config["auto_upload"]),
+        "auto_upload": bool(config["scheduled_upload_enabled"]),
+        "scheduled_upload_enabled": bool(config["scheduled_upload_enabled"]),
+        "on_change_upload_enabled": bool(config["on_change_upload_enabled"]),
+        "exit_upload_enabled": bool(config["exit_upload_enabled"]),
+        "startup_upload_enabled": bool(config["startup_upload_enabled"]),
+        "before_import_upload_enabled": bool(config["before_import_upload_enabled"]),
         "interval_minutes": config["interval_minutes"],
         "keep_versions": config["keep_versions"],
         "configured": is_configured(config),
@@ -127,7 +141,17 @@ def update_config(database_path: Path, payload: dict[str, Any]) -> dict[str, Any
     if payload.get("device_name") is not None:
         config["device_name"] = str(payload["device_name"]).strip()[:60] or config["device_name"]
     if payload.get("auto_upload") is not None:
-        config["auto_upload"] = bool(payload["auto_upload"])
+        config["scheduled_upload_enabled"] = bool(payload["auto_upload"])
+    for key in (
+        "scheduled_upload_enabled",
+        "on_change_upload_enabled",
+        "exit_upload_enabled",
+        "startup_upload_enabled",
+        "before_import_upload_enabled",
+    ):
+        if payload.get(key) is not None:
+            config[key] = bool(payload[key])
+    config["auto_upload"] = bool(config["scheduled_upload_enabled"])
     if payload.get("interval_minutes") is not None:
         config["interval_minutes"] = max(5, min(int(payload["interval_minutes"]), 1440))
     if payload.get("keep_versions") is not None:
@@ -233,12 +257,13 @@ def delete_version(database_path: Path, version_id: str) -> None:
 
 # -- upload ---------------------------------------------------------------
 _UPLOAD_LOCK = threading.Lock()
-_DIRTY = {"value": True, "serial": 0}
+_DIRTY = {"value": True, "serial": 0, "changed_at": 0.0}
 
 
 def mark_dirty() -> None:
     _DIRTY["value"] = True
     _DIRTY["serial"] += 1
+    _DIRTY["changed_at"] = time.monotonic()
 
 
 def _set_error(database_path: Path, message: str) -> None:
@@ -285,10 +310,10 @@ def upload_now(
                 raise RemoteError("REMOTE_LOCAL_DAMAGED", "本地数据库未通过完整性检查，已取消上传", 409)
             digest = leeproj.sha256_file(copy)
             content_digest = leeproj.sha256_file(source_database_path) if not source_is_live else digest
-            if trigger == "auto" and not force and digest == config["last_uploaded_digest"]:
+            if trigger in {"auto", "scheduled", "change", "exit"} and not force and digest == config["last_uploaded_digest"]:
                 _DIRTY["value"] = _DIRTY["serial"] != serial
                 return {"skipped": True}
-            if trigger == "auto" and not config["last_synced_version"] and _json(config, "GET", "/api/vault").get("head"):
+            if trigger in AUTOMATIC_TRIGGERS and not config["last_synced_version"] and _json(config, "GET", "/api/vault").get("head"):
                 raise RemoteError(
                     "REMOTE_NEEDS_DECISION",
                     "服务器上已有备份：请先下载并恢复，或手动上传一次以保留冲突副本",
@@ -296,7 +321,7 @@ def upload_now(
                 )
             package = work / "package.leeproj"
             source_label = str(snapshot_meta.get("label") or "").strip()
-            source_reason = str(snapshot_meta.get("reason") or ("remote_sync" if source_is_live else "manual"))[:80]
+            source_reason = str(snapshot_meta.get("reason") or (trigger if source_is_live else "manual"))[:80]
             source_created_at = str(snapshot_meta.get("created_at") or _now())[:80]
             source_snapshot_id = str(snapshot_meta.get("id") or "")[:120]
             leeproj.build_package(
@@ -318,7 +343,14 @@ def upload_now(
                 "parent": config["last_synced_version"],
                 "device_id": config["device_id"],
                 "device_name": config["device_name"],
-                "label": source_label or ("自动同步" if trigger == "auto" else "手动上传"),
+                "label": source_label or {
+                    "auto": "自动同步",
+                    "scheduled": "远程定时备份",
+                    "change": "远程修改后备份",
+                    "startup": "远程启动备份",
+                    "exit": "远程退出备份",
+                    "before_import": "远程导入前备份",
+                }.get(trigger, "手动上传"),
                 "source_snapshot_id": source_snapshot_id,
                 "source_created_at": source_created_at,
                 "source_reason": source_reason,
@@ -523,6 +555,39 @@ def merge_remote_copies(database_path: Path, lock: RLock, remote_database: Path,
 
 
 # -- background worker ----------------------------------------------------
+_EVENT_SETTING = {
+    "startup": "startup_upload_enabled",
+    "exit": "exit_upload_enabled",
+    "before_import": "before_import_upload_enabled",
+}
+
+
+def upload_for_event(
+    database_path: Path,
+    lock: RLock,
+    *,
+    trigger: str,
+    api_version: str,
+    label: str = "",
+) -> dict[str, Any] | None:
+    """Upload the live database when the selected lifecycle trigger is enabled."""
+    setting = _EVENT_SETTING.get(trigger)
+    if not setting:
+        raise ValueError(f"unsupported remote upload trigger: {trigger}")
+    config = load_config(database_path)
+    if not is_configured(config) or not config[setting] or config["conflict"]:
+        return None
+    if trigger == "exit" and not _DIRTY["value"]:
+        return None
+    return upload_now(
+        database_path,
+        lock,
+        trigger=trigger,
+        api_version=api_version,
+        snapshot_meta={"reason": trigger, "label": label},
+    )
+
+
 class SyncWorker:
     def __init__(self, get_database_path, lock: RLock, api_version: str):
         self.get_database_path = get_database_path
@@ -530,7 +595,9 @@ class SyncWorker:
         self.api_version = api_version
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
-        self.next_attempt = 0.0
+        self.next_scheduled_at = 0.0
+        self.retry_at = 0.0
+        self.startup_pending = True
         self.failures = 0
 
     def start(self) -> None:
@@ -545,28 +612,60 @@ class SyncWorker:
         if self.thread:
             self.thread.join(timeout=5)
 
+    def reset_schedule(self) -> None:
+        self.next_scheduled_at = 0.0
+        self.retry_at = 0.0
+
     def run_cycle(self) -> None:
         path = Path(self.get_database_path())
         config = load_config(path)
-        if not (is_configured(config) and config["auto_upload"]) or config["conflict"] or not _DIRTY["value"]:
+        startup_requested = self.startup_pending
+        self.startup_pending = False
+        if not is_configured(config) or config["conflict"]:
             return
-        if time.monotonic() < self.next_attempt:
+        current = time.monotonic()
+        if current < self.retry_at:
             return
+        if startup_requested and config["startup_upload_enabled"]:
+            self._upload(path, config, trigger="startup", label="应用启动")
+            return
+        if not _DIRTY["value"]:
+            return
+        scheduled_due = config["scheduled_upload_enabled"] and (
+            self.next_scheduled_at <= 0 or current >= self.next_scheduled_at
+        )
+        change_due = (
+            config["on_change_upload_enabled"]
+            and _DIRTY["changed_at"] > 0
+            and current - _DIRTY["changed_at"] >= 2
+        )
+        if not scheduled_due and not change_due:
+            return
+        self._upload(path, config, trigger="change" if change_due else "scheduled")
+
+    def _upload(self, path: Path, config: dict[str, Any], *, trigger: str, label: str = "") -> None:
         try:
-            upload_now(path, self.lock, trigger="auto", api_version=self.api_version)
+            upload_now(
+                path,
+                self.lock,
+                trigger=trigger,
+                api_version=self.api_version,
+                snapshot_meta={"reason": trigger, "label": label},
+            )
             self.failures = 0
-            self.next_attempt = time.monotonic() + config["interval_minutes"] * 60
+            self.retry_at = 0.0
+            self.next_scheduled_at = time.monotonic() + config["interval_minutes"] * 60
         except RemoteError:
             self.failures += 1
-            self.next_attempt = time.monotonic() + min(config["interval_minutes"] * 60, 60 * 2**self.failures)
+            self.retry_at = time.monotonic() + min(config["interval_minutes"] * 60, 60 * 2**self.failures)
         except Exception as error:  # noqa: BLE001 - never kill the worker
             self.failures += 1
-            self.next_attempt = time.monotonic() + 600
+            self.retry_at = time.monotonic() + 600
             try:
                 _set_error(path, f"{type(error).__name__}: {error}")
             except OSError:
                 pass
 
     def _run(self) -> None:
-        while not self.stop_event.wait(15):
+        while not self.stop_event.wait(1):
             self.run_cycle()

@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import sys
@@ -178,6 +179,16 @@ class RemoteSyncFlowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return client.post("/api/remote/connect")
 
+    def test_legacy_auto_upload_setting_migrates_to_scheduled_trigger(self):
+        path = self.devices["A"]
+        remote_sync.config_path(path).write_text(
+            json.dumps({"auto_upload": False}),
+            encoding="utf-8",
+        )
+        config = remote_sync.load_config(path)
+        self.assertFalse(config["scheduled_upload_enabled"])
+        self.assertFalse(remote_sync.public_config(config)["auto_upload"])
+
     def test_full_flow(self):
         a = self.use("A")
         self.assertEqual(self.configure(a, "A").status_code, 200)
@@ -275,6 +286,64 @@ class RemoteSyncFlowTest(unittest.TestCase):
         titles = {item["title"] for item in b.get("/api/projects").json()}
         self.assertIn("快照内作品", titles)
         self.assertNotIn("快照后作品", titles)
+
+    def test_independent_remote_backup_triggers_upload_expected_versions(self):
+        a = self.use("A")
+        self.assertEqual(self.configure(a, "A").status_code, 200)
+        configured = a.put("/api/remote/config", json={
+            "scheduled_upload_enabled": True,
+            "on_change_upload_enabled": True,
+            "exit_upload_enabled": True,
+            "startup_upload_enabled": True,
+            "before_import_upload_enabled": True,
+            "interval_minutes": 30,
+        })
+        self.assertEqual(configured.status_code, 200, configured.text)
+        public = configured.json()["config"]
+        for field in (
+            "scheduled_upload_enabled", "on_change_upload_enabled", "exit_upload_enabled",
+            "startup_upload_enabled", "before_import_upload_enabled",
+        ):
+            self.assertTrue(public[field])
+
+        def edit(title):
+            response = a.post("/api/projects", json={"title": title})
+            self.assertEqual(response.status_code, 201, response.text)
+
+        edit("启动触发")
+        self.assertIsNotNone(remote_sync.upload_for_event(
+            main.DATABASE_PATH, main.DB_LOCK, trigger="startup", api_version="0.20.0",
+        ))
+        edit("退出触发")
+        self.assertIsNotNone(remote_sync.upload_for_event(
+            main.DATABASE_PATH, main.DB_LOCK, trigger="exit", api_version="0.20.0",
+        ))
+        edit("导入前触发")
+        self.assertIsNotNone(remote_sync.upload_for_event(
+            main.DATABASE_PATH, main.DB_LOCK, trigger="before_import", api_version="0.20.0",
+        ))
+
+        a.put("/api/remote/config", json={
+            "scheduled_upload_enabled": False,
+            "on_change_upload_enabled": True,
+            "startup_upload_enabled": False,
+        })
+        edit("修改触发")
+        remote_sync._DIRTY["changed_at"] = time.monotonic() - 3
+        worker = remote_sync.SyncWorker(lambda: main.DATABASE_PATH, main.DB_LOCK, "0.20.0")
+        worker.startup_pending = False
+        worker.run_cycle()
+
+        a.put("/api/remote/config", json={
+            "scheduled_upload_enabled": True,
+            "on_change_upload_enabled": False,
+        })
+        edit("定时触发")
+        worker.next_scheduled_at = 0
+        worker.run_cycle()
+
+        reasons = {item["source_reason"] for item in a.get("/api/remote/versions").json()["versions"]}
+        self.assertTrue({"startup", "exit", "before_import", "change", "scheduled"}.issubset(reasons))
 
     def test_syncs_every_local_backup_with_metadata_and_reconciles_deletions(self):
         a = self.use("A")

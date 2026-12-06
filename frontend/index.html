@@ -276,9 +276,13 @@
         <section id="remoteBackupControls" data-backup-controls="remote" aria-hidden="true" inert>
           <div class="backup-status-wrap remote-status-wrap">
             <div id="remoteProtectionCard" class="backup-status-card backup-protection-card"><small data-i18n="remote.protection">远程保护</small><div class="backup-toggle-controls remote-quick-controls">
-              <label id="remoteAutoUploadQuickToggle" class="backup-toggle"><input id="remoteAutoUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="remote.autoUploadShort">自动上传当前工作库</span></label>
-              <button id="remoteIntervalChip" class="backup-interval-chip" type="button"></button>
-            </div><p id="remoteAutoUploadHelp" class="remote-auto-upload-help" data-i18n="remote.autoUploadHelp">作品修改后，按设定间隔加密上传当前工作库；不会自动上传本地备份列表。相同内容不重复上传，发生冲突时会暂停。</p></div>
+              <label id="remoteScheduledUploadToggle" class="backup-toggle"><input id="remoteScheduledUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.scheduledShort">定时</span></label>
+              <button id="remoteIntervalChip" class="backup-interval-chip" type="button" hidden></button>
+              <label id="remoteChangeUploadToggle" class="backup-toggle"><input id="remoteChangeUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.changeShort">修改</span></label>
+              <label id="remoteExitUploadToggle" class="backup-toggle"><input id="remoteExitUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.exitShort">退出</span></label>
+              <label id="remoteStartupUploadToggle" class="backup-toggle"><input id="remoteStartupUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.startupShort">启动</span></label>
+              <label id="remoteImportUploadToggle" class="backup-toggle"><input id="remoteImportUploadQuick" type="checkbox"><span class="backup-toggle-track" aria-hidden="true"></span><span class="backup-toggle-label" data-i18n="backups.importShort">导入前</span></label>
+            </div><p id="remoteAutoUploadHelp" class="remote-auto-upload-help" data-i18n="remote.autoUploadHelp">五种触发方式互相独立，只上传当时的工作库状态，不会自动同步本地备份列表；相同内容会跳过。</p></div>
             <div id="remoteSummary" class="backup-status" aria-live="polite"></div>
           </div>
           <div class="backup-toolbar remote-toolbar"><button id="uploadRemoteButton" class="primary-button" type="button" data-i18n="remote.uploadNow">立即加密上传</button><button id="configureRemoteButton" class="secondary-button" type="button" data-i18n="remote.configuration">服务器与加密设置</button><button id="refreshRemoteButton" class="secondary-button" type="button" data-i18n="backups.refresh">刷新</button></div>
@@ -343,7 +347,13 @@
             <label><span data-i18n="remote.deviceName">设备名称</span><input id="remoteDeviceName" maxlength="60" autocomplete="off"></label>
             <label><span data-i18n="remote.interval">自动上传间隔（分钟）</span><input id="remoteInterval" type="number" min="5" max="1440" value="30"></label>
             <label><span data-i18n="remote.keepVersions">远程保留版本数</span><input id="remoteKeepVersions" type="number" min="2" max="200" value="20"></label>
-            <label class="remote-auto remote-wide"><input id="remoteAutoUpload" type="checkbox" checked><span data-i18n="remote.autoUpload">有修改时自动上传当前工作库</span></label>
+            <div class="remote-trigger-options remote-wide"><strong data-i18n="remote.triggerSettings">远程自动保护</strong>
+              <label class="remote-auto"><input id="remoteScheduledUpload" type="checkbox"><span data-i18n="remote.scheduledUpload">定时上传</span></label>
+              <label class="remote-auto"><input id="remoteChangeUpload" type="checkbox"><span data-i18n="remote.changeUpload">修改后上传</span></label>
+              <label class="remote-auto"><input id="remoteExitUpload" type="checkbox"><span data-i18n="remote.exitUpload">退出时上传</span></label>
+              <label class="remote-auto"><input id="remoteStartupUpload" type="checkbox"><span data-i18n="remote.startupUpload">启动时上传</span></label>
+              <label class="remote-auto"><input id="remoteImportUpload" type="checkbox"><span data-i18n="remote.importUpload">导入前上传</span></label>
+            </div>
           </div>
           <p class="connection-help" data-i18n="remote.apiKeyEncryptionHint">只需填写服务器 .env 中的 LEE_API_KEY；它同时用于鉴权和备份加密，请妥善保存。</p>
           <div class="remote-config-actions"><button id="clearRemoteConfigButton" class="danger-inline" type="button" data-i18n="remote.disconnect">移除此设备上的配置</button><span></span><button id="saveRemoteConfigButton" class="primary-button" type="button" data-i18n="remote.saveAndTest">保存并测试连接</button></div>

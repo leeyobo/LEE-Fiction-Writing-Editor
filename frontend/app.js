@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v113-remove-daily-weekly-snapshots";
+const DESKTOP_ASSET_BUILD = "v114-remote-trigger-controls";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -439,8 +439,8 @@ function formatBackupDate(value) {
 
 function backupReasonLabel(reason) {
   const labels = currentLanguage() === "en-US"
-    ? { manual: "Manual", autosave: "Autosave", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection", before_import: "Pre-import", exit: "On exit", imported: "Imported" }
-    : { manual: "手动", autosave: "自动", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前", before_import: "导入前", exit: "退出", imported: "已导入" };
+    ? { manual: "Manual", autosave: "Autosave", scheduled: "Scheduled", change: "After edits", startup: "Startup", daily: "Daily", weekly: "Weekly", before_restore: "Pre-restore", before_destructive: "Protection", before_import: "Pre-import", exit: "On exit", imported: "Imported" }
+    : { manual: "手动", autosave: "自动", scheduled: "定时", change: "修改后", startup: "启动", daily: "每日", weekly: "每周", before_restore: "恢复前", before_destructive: "操作前", before_import: "导入前", exit: "退出", imported: "已导入" };
   return labels[reason] || reason;
 }
 
@@ -685,6 +685,14 @@ function remoteStatusLabel(status) {
   return t(`remote.status.${status}`, {}, ({ head: "最新", history: "历史", conflict: "冲突" })[status] || status);
 }
 
+const REMOTE_TRIGGER_CONTROLS = [
+  { field: "scheduled_upload_enabled", quick: "#remoteScheduledUploadQuick", toggle: "#remoteScheduledUploadToggle", config: "#remoteScheduledUpload", labelKey: "backups.scheduledShort", label: "定时", hintKey: "remote.scheduledUploadHint" },
+  { field: "on_change_upload_enabled", quick: "#remoteChangeUploadQuick", toggle: "#remoteChangeUploadToggle", config: "#remoteChangeUpload", labelKey: "backups.changeShort", label: "修改", hintKey: "remote.changeUploadHint" },
+  { field: "exit_upload_enabled", quick: "#remoteExitUploadQuick", toggle: "#remoteExitUploadToggle", config: "#remoteExitUpload", labelKey: "backups.exitShort", label: "退出", hintKey: "remote.exitUploadHint" },
+  { field: "startup_upload_enabled", quick: "#remoteStartupUploadQuick", toggle: "#remoteStartupUploadToggle", config: "#remoteStartupUpload", labelKey: "backups.startupShort", label: "启动", hintKey: "remote.startupUploadHint" },
+  { field: "before_import_upload_enabled", quick: "#remoteImportUploadQuick", toggle: "#remoteImportUploadToggle", config: "#remoteImportUpload", labelKey: "backups.importShort", label: "导入前", hintKey: "remote.importUploadHint" },
+];
+
 function renderRemoteBackup() {
   const info = state.remoteInfo || {};
   const config = info.config || {};
@@ -696,12 +704,22 @@ function renderRemoteBackup() {
   $("#remoteSummary").innerHTML = `
     <div class="backup-status-card"><div class="backup-count-head"><small>${escapeHtml(t("remote.versionCount", {}, "远程版本"))}</small><button id="remoteVersionLimitButton" class="backup-limit-button" type="button">${escapeHtml(t("remote.keepVersionsShort", {}, "保留版本数"))}</button></div><strong>${versions.length}<span class="backup-count-max"> / ${keepVersions}</span></strong></div>
     <div class="backup-status-card"><small>${escapeHtml(t("remote.lastRemote", {}, "上次远程备份"))}</small><strong>${latestRemote?.created_at || info.last_upload_at ? escapeHtml(formatBackupDate(latestRemote?.created_at || info.last_upload_at)) : "—"}</strong></div>`;
-  $("#remoteAutoUploadQuick").checked = config.auto_upload !== false;
-  $("#remoteAutoUploadQuick").disabled = !configured;
-  $("#remoteAutoUploadQuickToggle").dataset.enabled = String(configured && config.auto_upload !== false);
-  const autoUploadHelp = t("remote.autoUploadHelp", {}, "作品修改后，按设定间隔加密上传当前工作库；不会自动上传本地备份列表。相同内容不重复上传，发生冲突时会暂停。");
-  $("#remoteAutoUploadQuickToggle").dataset.tip = autoUploadHelp;
-  $("#remoteAutoUploadQuickToggle").setAttribute("aria-label", autoUploadHelp);
+  for (const trigger of REMOTE_TRIGGER_CONTROLS) {
+    const enabled = Boolean(config[trigger.field]);
+    const input = $(trigger.quick);
+    const toggle = $(trigger.toggle);
+    input.checked = enabled;
+    input.disabled = !configured;
+    toggle.dataset.enabled = String(configured && enabled);
+    toggle.dataset.tip = t(trigger.hintKey, {}, trigger.label);
+    toggle.setAttribute("aria-label", toggle.dataset.tip);
+    $(trigger.config).checked = enabled;
+  }
+  const enabledTriggers = REMOTE_TRIGGER_CONTROLS
+    .filter(trigger => config[trigger.field])
+    .map(trigger => t(trigger.labelKey, {}, trigger.label));
+  const enabledTriggerText = enabledTriggers.join(currentLanguage() === "en-US" ? ", " : "、");
+  $("#remoteIntervalChip").hidden = !configured || !config.scheduled_upload_enabled;
   $("#remoteIntervalChip").textContent = configured
     ? t("remote.intervalChip", { minutes: intervalMinutes }, `每 ${intervalMinutes} 分钟`)
     : t("remote.configureInterval", {}, "设置上传周期");
@@ -713,8 +731,8 @@ function renderRemoteBackup() {
   remotePolicy.textContent = info.last_error
     ? t("remote.policyError", { error: info.last_error }, `最近错误：${info.last_error}`)
     : configured
-      ? config.auto_upload !== false
-        ? t("remote.policyActive", { minutes: intervalMinutes, count: keepVersions }, `API Key 加密 · 每 ${intervalMinutes} 分钟检查上传 · 保留 ${keepVersions} 个版本`)
+      ? enabledTriggers.length
+        ? t("remote.policyActiveTriggers", { triggers: enabledTriggerText, count: keepVersions }, `API Key 加密 · 已开启：${enabledTriggerText} · 保留 ${keepVersions} 个版本`)
         : t("remote.policyDisabled", {}, "自动上传已关闭；仍可使用“立即加密上传”或手动选择备份同步。")
       : t("remote.policyInactive", {}, "配置服务器和 API Key 后，可自动上传加密备份。明文作品不会发送到服务器。");
   $("#remoteConflictCard").hidden = !info.conflict;
@@ -722,7 +740,6 @@ function renderRemoteBackup() {
   $("#remoteDeviceName").value = config.device_name || "";
   $("#remoteInterval").value = String(config.interval_minutes || 30);
   $("#remoteKeepVersions").value = String(config.keep_versions || 20);
-  $("#remoteAutoUpload").checked = config.auto_upload !== false;
   $("#remoteApiKey").value = "";
   $("#remoteApiKey").placeholder = config.has_api_key
     ? t("remote.secretKept", {}, "已保存；留空保持不变")
@@ -801,7 +818,11 @@ async function saveRemoteConfig() {
   const payload = {
     server_url: $("#remoteServerUrl").value.trim(),
     device_name: $("#remoteDeviceName").value.trim(),
-    auto_upload: $("#remoteAutoUpload").checked,
+    scheduled_upload_enabled: $("#remoteScheduledUpload").checked,
+    on_change_upload_enabled: $("#remoteChangeUpload").checked,
+    exit_upload_enabled: $("#remoteExitUpload").checked,
+    startup_upload_enabled: $("#remoteStartupUpload").checked,
+    before_import_upload_enabled: $("#remoteImportUpload").checked,
     interval_minutes: Number($("#remoteInterval").value),
     keep_versions: Number($("#remoteKeepVersions").value),
   };
@@ -820,8 +841,8 @@ async function saveRemoteConfig() {
   finally { button.disabled = false; }
 }
 
-async function saveRemoteAutoUploadQuick() {
-  const input = $("#remoteAutoUploadQuick");
+async function saveRemoteTriggerQuick(trigger) {
+  const input = $(trigger.quick);
   if (!state.remoteInfo?.config?.configured) {
     input.checked = false;
     openRemoteConfig("#remoteServerUrl");
@@ -832,12 +853,12 @@ async function saveRemoteAutoUploadQuick() {
   try {
     state.remoteInfo = await api("/api/remote/config", {
       method: "PUT",
-      body: JSON.stringify({ auto_upload: enabled }),
+      body: JSON.stringify({ [trigger.field]: enabled }),
     });
     renderRemoteBackup();
     toast(enabled
-      ? t("remote.quickEnabled", {}, "远程自动上传已开启")
-      : t("remote.quickDisabled", {}, "远程自动上传已关闭"));
+      ? t("remote.triggerEnabled", { trigger: t(trigger.labelKey, {}, trigger.label) }, `已开启远程${trigger.label}`)
+      : t("remote.triggerDisabled", { trigger: t(trigger.labelKey, {}, trigger.label) }, `已关闭远程${trigger.label}`));
   } catch (error) {
     input.checked = !enabled;
     toast(error.message);
@@ -5903,7 +5924,9 @@ function bindEvents() {
   });
   $("#openLogFolderButton")?.addEventListener("click", openLogFolder);
   $("#configureRemoteButton")?.addEventListener("click", openRemoteConfig);
-  $("#remoteAutoUploadQuick")?.addEventListener("change", saveRemoteAutoUploadQuick);
+  for (const trigger of REMOTE_TRIGGER_CONTROLS) {
+    $(trigger.quick)?.addEventListener("change", () => saveRemoteTriggerQuick(trigger));
+  }
   $("#remoteIntervalChip")?.addEventListener("click", () => openRemoteConfig("#remoteInterval"));
   $("#remoteSummary")?.addEventListener("click", event => {
     if (event.target.closest("#remoteVersionLimitButton")) openRemoteConfig("#remoteKeepVersions");

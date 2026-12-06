@@ -272,16 +272,26 @@ def snapshot_before_destructive(label: str) -> None:
 
 
 def snapshot_before_import(label: str) -> None:
-    """Always keep a recovery point before an import can add or overwrite content."""
+    """Run the independently configured local and remote pre-import protections."""
     if not desktop_backups_enabled():
         return
-    if not get_backup_settings(DATABASE_PATH)["before_import_enabled"]:
-        return
+    if get_backup_settings(DATABASE_PATH)["before_import_enabled"]:
+        try:
+            create_snapshot(DATABASE_PATH, DB_LOCK, reason="before_import", label=label)
+            prune_snapshots(DATABASE_PATH)
+        except Exception as exception:
+            raise HTTPException(status_code=500, detail=f"无法创建导入前保护快照：{exception}") from exception
     try:
-        create_snapshot(DATABASE_PATH, DB_LOCK, reason="before_import", label=label)
-        prune_snapshots(DATABASE_PATH)
-    except Exception as exception:
-        raise HTTPException(status_code=500, detail=f"无法创建导入前保护快照：{exception}") from exception
+        remote_sync.upload_for_event(
+            DATABASE_PATH,
+            DB_LOCK,
+            trigger="before_import",
+            api_version="0.20.0",
+            label=label,
+        )
+    except Exception:
+        # A temporarily unavailable private server must not block local imports.
+        pass
 
 
 def snapshot_on_exit() -> Optional[dict]:
@@ -997,6 +1007,17 @@ def desktop_shutdown(request: Request):
     except Exception:
         # A failing backup must not keep the service alive after the user quit.
         pass
+    try:
+        remote_sync.upload_for_event(
+            DATABASE_PATH,
+            DB_LOCK,
+            trigger="exit",
+            api_version="0.20.0",
+            label="应用退出",
+        )
+    except Exception:
+        # Shutdown must continue even if the private server is unavailable.
+        pass
     request_shutdown()
     return {"ok": True}
 
@@ -1451,6 +1472,11 @@ class RemoteConfigUpdate(BaseModel):
     api_key: Optional[str] = Field(default=None, max_length=500)
     device_name: Optional[str] = Field(default=None, max_length=60)
     auto_upload: Optional[bool] = None
+    scheduled_upload_enabled: Optional[bool] = None
+    on_change_upload_enabled: Optional[bool] = None
+    exit_upload_enabled: Optional[bool] = None
+    startup_upload_enabled: Optional[bool] = None
+    before_import_upload_enabled: Optional[bool] = None
     interval_minutes: Optional[int] = Field(default=None, ge=1, le=100000)
     keep_versions: Optional[int] = Field(default=None, ge=1, le=100000)
 
@@ -1509,6 +1535,8 @@ def remote_update_config(payload: RemoteConfigUpdate):
     remote_guard()
     try:
         remote_sync.update_config(DATABASE_PATH, payload.model_dump())
+        if REMOTE_SYNC_WORKER:
+            REMOTE_SYNC_WORKER.reset_schedule()
     except remote_sync.RemoteError as error:
         raise remote_http(error) from error
     return remote_status_payload()
