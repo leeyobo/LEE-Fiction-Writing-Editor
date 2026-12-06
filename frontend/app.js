@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v101-top-layer-toast";
+const DESKTOP_ASSET_BUILD = "v103-visible-backup-list";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -896,14 +896,24 @@ async function clearRemoteConfig() {
   } catch (error) { toast(error.message); }
 }
 
+function openBackupNameDialog() {
+  const input = $("#backupNameInput");
+  input.value = "";
+  if (!$("#backupNameDialog").open) $("#backupNameDialog").showModal();
+  window.setTimeout(() => input.focus(), 0);
+}
+
 async function createManualBackup() {
-  const button = $("#createBackupButton");
+  const button = $("#confirmCreateBackupButton");
+  if (button.disabled) return;
+  const label = $("#backupNameInput").value.trim() || tr("手动备份");
   button.disabled = true;
   try {
     await flushPendingProjectEdits();
-    await api("/api/backups", { method: "POST", body: JSON.stringify({ label: tr("手动备份") }) });
+    await api("/api/backups", { method: "POST", body: JSON.stringify({ label }) });
+    $("#backupNameDialog").close();
     await loadBackups();
-    toast(tr("备份已创建"));
+    toast(t("backups.createdNamed", { name: label }, `备份“${label}”已创建`));
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
 }
@@ -5680,7 +5690,13 @@ function bindEvents() {
     if (button.dataset.remoteAction === "restore") restoreRemoteVersion(item.dataset.remoteVersionId);
     else deleteRemoteVersion(item.dataset.remoteVersionId);
   });
-  $("#createBackupButton")?.addEventListener("click", createManualBackup);
+  $("#createBackupButton")?.addEventListener("click", openBackupNameDialog);
+  $("#backupNameForm")?.addEventListener("submit", event => {
+    event.preventDefault();
+    createManualBackup();
+  });
+  $("#closeBackupNameButton")?.addEventListener("click", () => $("#backupNameDialog").close());
+  $("#cancelBackupNameButton")?.addEventListener("click", () => $("#backupNameDialog").close());
   $("#automaticBackupEnabled")?.addEventListener("change", () => {
     updateAutomaticBackupControls();
     if ($("#automaticBackupEnabled").checked) $("#backupScheduleDialog").showModal();

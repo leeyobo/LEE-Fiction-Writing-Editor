@@ -18,6 +18,11 @@
       "syncTab": "Local & Server Sync",
       "settingsHint": "Manage local snapshots and safely restore your writing",
       "create": "Back Up Now",
+      "nameTitle": "Name this backup",
+      "nameHint": "Enter a recognizable name, such as “Chapter One Final”. Leave it blank to use “Manual Backup”.",
+      "nameLabel": "Backup name",
+      "createNamed": "Create Backup",
+      "createdNamed": "Backup “{{name}}” created.",
       "automaticButton": "Automatic Backup",
       "automaticTitle": "Scheduled automatic backup",
       "automaticHint": "When enabled, the desktop app proactively creates recovery points on your schedule.",
@@ -605,6 +610,7 @@
     ,"确认删除": "Confirm deletion"
     ,"确认删除卷": "Delete Volume"
     ,"确认删除故事卷？": "Delete this volume?"
+    ,"例如：第一章定稿": "For example: Chapter One Final"
     ,"确认删除故事地图？": "Delete this story map?"
     ,"确认删除章节？": "Delete this chapter?"
     ,"确认清空": "Confirm Clear"

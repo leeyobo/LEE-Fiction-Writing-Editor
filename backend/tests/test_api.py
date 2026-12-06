@@ -125,6 +125,7 @@ class ApiFlowTest(unittest.TestCase):
         created = self.client.post("/api/backups", json={"label": "Milestone"})
         self.assertEqual(created.status_code, 201)
         snapshot = created.json()
+        self.assertEqual(snapshot["label"], "Milestone")
         self.assertTrue(snapshot["integrity_ok"])
         self.assertEqual(snapshot["project_count"], 1)
         self.assertEqual(snapshot["chapter_count"], 1)

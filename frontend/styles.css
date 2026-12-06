@@ -692,7 +692,9 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .connection-help code { color: #1d4ed8; font-family: Consolas, monospace; font-weight: 600; }
 .backup-modal { width: min(900px, calc(100% - 32px)); max-height: min(86dvh, 820px); overflow: hidden; }
 .backup-modal[open] > form { display: flex; flex-direction: column; max-height: min(86dvh, 820px); overflow: hidden; }
+#backupDialog[open] > form { height: min(86dvh, 820px); }
 .backup-modal > form > * { flex: 0 0 auto; }
+.backup-modal[open] > form > .backup-pane { flex: 1 1 0; min-height: 0; }
 .backup-modal > form > .backup-list { flex: 1 1 auto; min-height: 80px; overflow-y: auto; padding-right: 4px; }
 .backup-center-heading { margin-bottom: 11px; }
 .backup-source-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: #f3f7fc; }
@@ -701,7 +703,11 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .backup-source-tabs button.active { color: white; background: var(--accent); box-shadow: 0 4px 12px rgba(37,99,235,.2); }
 .backup-pane { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; }
 .backup-pane[hidden] { display: none; }
-.backup-pane > .backup-list { flex: 1 1 auto; min-height: 80px; overflow-y: auto; padding-right: 4px; }
+.backup-pane > .backup-list { flex: 1 1 auto; min-height: 80px; overflow-y: scroll; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: #9ab4d8 #edf3fb; scrollbar-width: thin; padding-right: 7px; align-content: start; }
+.backup-pane > .backup-list::-webkit-scrollbar { width: 10px; }
+.backup-pane > .backup-list::-webkit-scrollbar-track { border-radius: 999px; background: #edf3fb; }
+.backup-pane > .backup-list::-webkit-scrollbar-thumb { min-height: 44px; border: 2px solid #edf3fb; border-radius: 999px; background: #9ab4d8; }
+.backup-pane > .backup-list::-webkit-scrollbar-thumb:hover { background: #7598c7; }
 .backup-sync-status { margin-bottom: 14px; padding: 11px 13px; border: 1px solid #d4e0f0; border-radius: 10px; color: #3d5b82; background: #f4f8fd; font-size: 12px; line-height: 1.5; }
 .backup-sync-status.ok { color: #216445; border-color: #afe0c5; background: #edf9f2; }
 .backup-sync-status.warning { color: #805817; border-color: #efd397; background: #fff9eb; }
