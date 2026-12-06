@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v100-instant-node-placement";
+const DESKTOP_ASSET_BUILD = "v101-top-layer-toast";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -219,12 +219,32 @@ function setSaveState(label, mode = "") {
   element.innerHTML = `<i></i>${escapeHtml(tr(label))}`;
 }
 
+function placeToastOnTop(element) {
+  if (typeof element.showPopover === "function") {
+    try {
+      if (element.matches(":popover-open")) element.hidePopover();
+      element.showPopover();
+      return;
+    } catch (_) {
+      // Older WebView implementations may expose an incomplete Popover API.
+    }
+  }
+  const focusedDialog = document.activeElement?.closest?.("dialog[open]");
+  const openDialogs = [...document.querySelectorAll("dialog[open]")];
+  const host = focusedDialog || openDialogs.at(-1) || document.body;
+  if (element.parentElement !== host) host.append(element);
+}
+
 function toast(message) {
   const element = $("#toast");
   element.textContent = tr(message);
+  placeToastOnTop(element);
   element.classList.add("show");
+  requestAnimationFrame(() => {
+    if (element.classList.contains("show")) placeToastOnTop(element);
+  });
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => element.classList.remove("show"), 2600);
+  state.toastTimer = setTimeout(() => element.classList.remove("show"), 3200);
 }
 
 function requireProject(actionLabel = "执行此操作") {

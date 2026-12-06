@@ -832,7 +832,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .project-option small { color: var(--muted); }
 .new-project-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .new-project-row input { margin: 0; }
-.toast { position: fixed; z-index: 100; left: 50%; bottom: 28px; max-width: min(420px,calc(100% - 32px)); padding: 11px 16px; border-radius: 10px; background: #164a9b; color: white; box-shadow: var(--shadow); opacity: 0; transform: translate(-50%,20px); pointer-events: none; transition: .2s ease; font-size: 13px; }
+.toast { position: fixed; z-index: 100; inset: auto auto 28px 50%; width: max-content; max-width: min(520px,calc(100% - 32px)); margin: 0; padding: 12px 18px; border: 0; border-radius: 11px; background: #164a9b; color: white; box-shadow: 0 12px 34px rgba(16,52,105,.32); opacity: 0; transform: translate(-50%,20px); pointer-events: none; transition: opacity .2s ease, transform .2s ease; font-size: 13px; line-height: 1.5; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 .toast.show { opacity: 1; transform: translate(-50%,0); }
 .mobile-nav { display: none; }
 .focus-mode .chapter-panel, .focus-mode .topbar > :not(.project-heading), .focus-mode .topbar .save-state { display: none; }
