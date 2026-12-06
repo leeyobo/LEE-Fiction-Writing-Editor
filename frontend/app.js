@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v111-selective-backup-sync";
+const DESKTOP_ASSET_BUILD = "v113-remove-daily-weekly-snapshots";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -483,7 +483,7 @@ function updateAutomaticBackupControls() {
   exitToggle.dataset.enabled = String($("#exitBackupEnabled").checked);
   const startupToggle = $("#startupBackupToggle");
   startupToggle.dataset.enabled = String($("#startupBackupEnabled").checked);
-  startupToggle.dataset.tip = t("backups.startupTitleHover", {}, "启动快照：每次打开应用时创建恢复点。每日/每周快照不受影响");
+  startupToggle.dataset.tip = t("backups.startupTitleHover", {}, "启动快照：开启后，每次打开应用时创建一个恢复点。");
   startupToggle.setAttribute("aria-label", startupToggle.dataset.tip);
   importToggle.dataset.enabled = String($("#importBackupEnabled").checked);
   exitToggle.dataset.tip = t("backups.exitTitleHover", {}, "退出快照：关闭应用时，若有未备份的改动则创建恢复点");
@@ -501,7 +501,7 @@ function updateAutomaticBackupControls() {
   $("#backupPolicy").title = t(
     "backups.policyHover",
     {},
-    "桌面版始终创建启动、每日、每周及危险操作前保护快照；顶部开关仅控制写作自动备份。",
+    "恢复、导入等可能覆盖数据的操作执行前，程序会先创建保护快照。",
   );
   const nextRunSeconds = state.backupInfo?.automatic_policy?.seconds_until_next;
   const seconds = Number(nextRunSeconds);
@@ -699,6 +699,9 @@ function renderRemoteBackup() {
   $("#remoteAutoUploadQuick").checked = config.auto_upload !== false;
   $("#remoteAutoUploadQuick").disabled = !configured;
   $("#remoteAutoUploadQuickToggle").dataset.enabled = String(configured && config.auto_upload !== false);
+  const autoUploadHelp = t("remote.autoUploadHelp", {}, "作品修改后，按设定间隔加密上传当前工作库；不会自动上传本地备份列表。相同内容不重复上传，发生冲突时会暂停。");
+  $("#remoteAutoUploadQuickToggle").dataset.tip = autoUploadHelp;
+  $("#remoteAutoUploadQuickToggle").setAttribute("aria-label", autoUploadHelp);
   $("#remoteIntervalChip").textContent = configured
     ? t("remote.intervalChip", { minutes: intervalMinutes }, `每 ${intervalMinutes} 分钟`)
     : t("remote.configureInterval", {}, "设置上传周期");
@@ -710,7 +713,9 @@ function renderRemoteBackup() {
   remotePolicy.textContent = info.last_error
     ? t("remote.policyError", { error: info.last_error }, `最近错误：${info.last_error}`)
     : configured
-      ? t("remote.policyActive", { minutes: intervalMinutes, count: keepVersions }, `API Key 加密 · 每 ${intervalMinutes} 分钟检查上传 · 保留 ${keepVersions} 个版本`)
+      ? config.auto_upload !== false
+        ? t("remote.policyActive", { minutes: intervalMinutes, count: keepVersions }, `API Key 加密 · 每 ${intervalMinutes} 分钟检查上传 · 保留 ${keepVersions} 个版本`)
+        : t("remote.policyDisabled", {}, "自动上传已关闭；仍可使用“立即加密上传”或手动选择备份同步。")
       : t("remote.policyInactive", {}, "配置服务器和 API Key 后，可自动上传加密备份。明文作品不会发送到服务器。");
   $("#remoteConflictCard").hidden = !info.conflict;
   $("#remoteServerUrl").value = config.server_url || "";

@@ -181,7 +181,7 @@ docker compose up -d --build
 | --- | --- | --- |
 | `LEE_DATABASE_PATH` | `./data/lee.db` | SQLite 数据库位置 |
 | `LEE_BACKUP_DIR` | 数据库旁的 `backups/` | 本地快照目录 |
-| `LEE_DESKTOP_MODE` | 空 | 设为 `1` 时启用写作自动备份及启动、每日、每周和危险操作前快照 |
+| `LEE_DESKTOP_MODE` | 空 | 设为 `1` 时启用写作自动备份、可选启动快照及危险操作前保护快照 |
 | `LEE_AUTO_BACKUP_POLL_SECONDS` | `1` | 自动备份调度器的检查间隔 |
 | `LEE_API_KEY` | 空 | 设置后要求 `Authorization: Bearer <key>` |
 | `LEE_CORS_ORIGINS` | `*` | 允许访问 API 的前端来源，多个值用逗号分隔 |

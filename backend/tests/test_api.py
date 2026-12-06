@@ -172,16 +172,16 @@ class ApiFlowTest(unittest.TestCase):
         listed = self.client.get("/api/backups").json()["backups"]
         self.assertFalse(next(item for item in listed if item["id"] == snapshot["id"])["integrity_ok"])
 
-    def test_automatic_snapshot_schedule_deduplicates_daily_and_weekly_points(self):
+    def test_session_snapshot_only_creates_the_optional_startup_point(self):
         self.client.post("/api/projects", json={"title": "Scheduled novel", "description": ""})
-        first = main.ensure_automatic_snapshots(main.DATABASE_PATH, main.DB_LOCK)
-        second = main.ensure_automatic_snapshots(main.DATABASE_PATH, main.DB_LOCK)
-        self.assertEqual({item["reason"] for item in first}, {"startup", "daily", "weekly"})
+        first = main.ensure_startup_snapshot(main.DATABASE_PATH, main.DB_LOCK)
+        second = main.ensure_startup_snapshot(main.DATABASE_PATH, main.DB_LOCK)
+        self.assertEqual([item["reason"] for item in first], ["startup"])
         self.assertEqual([item["reason"] for item in second], ["startup"])
         reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
         self.assertEqual(reasons.count("startup"), 2)
-        self.assertEqual(reasons.count("daily"), 1)
-        self.assertEqual(reasons.count("weekly"), 1)
+        self.assertNotIn("daily", reasons)
+        self.assertNotIn("weekly", reasons)
 
     def test_runtime_automatic_backup_after_successful_mutation(self):
         with patch.dict(os.environ, {"LEE_DESKTOP_MODE": "1"}):
@@ -415,7 +415,8 @@ class ApiFlowTest(unittest.TestCase):
             main.startup()
             reasons = [item["reason"] for item in main.list_snapshots(main.DATABASE_PATH)]
             self.assertNotIn("startup", reasons)
-            self.assertIn("daily", reasons)
+            self.assertNotIn("daily", reasons)
+            self.assertNotIn("weekly", reasons)
             main.stop_automatic_backup_worker()
 
     def test_max_backup_count_keeps_only_the_newest_snapshots(self):

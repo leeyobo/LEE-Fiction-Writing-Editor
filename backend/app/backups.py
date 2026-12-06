@@ -23,8 +23,6 @@ RETENTION_LIMITS = {
     "operational": 10,
     "exit": 5,
     "autosave": 20,
-    "daily": 7,
-    "weekly": 4,
 }
 OPERATIONAL_REASONS = {"startup", "before_destructive", "before_import"}
 BACKUP_SETTINGS_FILE = "backup-settings.json"
@@ -305,8 +303,6 @@ def prune_snapshots(database_path: Path) -> list[str]:
         "operational": [item for item in snapshots if item["reason"] in OPERATIONAL_REASONS],
         "exit": [item for item in snapshots if item["reason"] == "exit"],
         "autosave": [item for item in snapshots if item["reason"] == "autosave"],
-        "daily": [item for item in snapshots if item["reason"] == "daily"],
-        "weekly": [item for item in snapshots if item["reason"] == "weekly"],
     }
     deleted: list[str] = []
     for group, items in groups.items():
@@ -325,32 +321,11 @@ def prune_snapshots(database_path: Path) -> list[str]:
     return deleted
 
 
-def ensure_automatic_snapshots(database_path: Path, lock: RLock, *, startup: bool = True) -> list[dict]:
-    """Create startup, daily and weekly recovery points for desktop sessions."""
-    existing = list_snapshots(database_path)
-    current = _utc_now()
+def ensure_startup_snapshot(database_path: Path, lock: RLock, *, enabled: bool = True) -> list[dict]:
+    """Create the optional startup recovery point for a desktop session."""
     created = []
-    if startup:
+    if enabled:
         created.append(create_snapshot(database_path, lock, reason="startup", label="应用启动"))
-    today = current.date().isoformat()
-    if not any(item["reason"] == "daily" and item["created_at"][:10] == today for item in existing):
-        created.append(create_snapshot(database_path, lock, reason="daily", label="每日自动备份"))
-    iso_year, iso_week, _ = current.isocalendar()
-    weekly_prefix = f"{iso_year}-W{iso_week:02d}"
-    has_weekly = False
-    for item in existing:
-        if item["reason"] != "weekly":
-            continue
-        try:
-            item_date = datetime.fromisoformat(item["created_at"]).date()
-            item_year, item_week, _ = item_date.isocalendar()
-            has_weekly = f"{item_year}-W{item_week:02d}" == weekly_prefix
-        except (TypeError, ValueError):
-            pass
-        if has_weekly:
-            break
-    if not has_weekly:
-        created.append(create_snapshot(database_path, lock, reason="weekly", label="每周自动备份"))
     prune_snapshots(database_path)
     return created
 

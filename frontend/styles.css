@@ -731,6 +731,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 #remoteBackupControls .remote-status-wrap { flex: 1 1 auto; min-height: 0; }
 #remoteBackupControls .remote-quick-controls { grid-template-columns: 1fr; }
 #remoteBackupControls #remoteIntervalChip { grid-column: 1; justify-self: stretch; text-align: center; }
+#remoteBackupControls .remote-auto-upload-help { margin: 4px 0 0; color: #71849e; font-size: 10px; line-height: 1.45; }
 #remoteBackupControls .remote-toolbar { flex: 0 0 auto; margin-bottom: 0; }
 #remotePolicy.remote-policy-warning { color: #8b5b14; background: #fff3d9; }
 #backupSyncControls .backup-sync-status { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 0; margin-bottom: 10px; padding: 20px; font-size: 14px; text-align: center; }
@@ -1031,6 +1032,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .backup-sync-choice:hover, .night-mode .backup-sync-choice:has(input:checked) { border-color: #5275a8; background: #203552; }
 .night-mode .backup-sync-choice-state { color: #86efac; background: #17372d; }
 .night-mode .backup-sync-selection-empty { border-color: #3b506f; }
+.night-mode #remoteBackupControls .remote-auto-upload-help { color: #9fb2cb; }
 .night-mode .remote-config { border-color: #3b506f; background: #18283c; }
 .night-mode .remote-config[open] summary { border-color: #3b506f; }
 .night-mode .remote-config summary { color: #dbeafe; }

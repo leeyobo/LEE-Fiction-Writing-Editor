@@ -31,7 +31,7 @@ from .backups import (
     backup_directory,
     create_snapshot,
     delete_snapshot,
-    ensure_automatic_snapshots,
+    ensure_startup_snapshot,
     get_backup_settings,
     import_package_as_snapshot,
     integrity_check,
@@ -949,10 +949,10 @@ def startup() -> None:
         return
     if desktop_backups_enabled():
         try:
-            ensure_automatic_snapshots(
+            ensure_startup_snapshot(
                 DATABASE_PATH,
                 DB_LOCK,
-                startup=get_backup_settings(DATABASE_PATH)["startup_enabled"],
+                enabled=get_backup_settings(DATABASE_PATH)["startup_enabled"],
             )
             BACKUP_STARTUP_ERROR = None
         except Exception as exception:
