@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v117-optimistic-canvas-deletion";
+const CACHE = "leeroboer-shell-v118-smooth-edge-interactions";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(

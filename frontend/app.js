@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v117-optimistic-canvas-deletion";
+const DESKTOP_ASSET_BUILD = "v118-smooth-edge-interactions";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -5109,7 +5109,6 @@ async function createEdgeBetween(sourceId, targetId, sourcePort = "right", targe
   state.selectedNodeId = null;
   state.selectedNodeIds.clear();
   renderEdges();
-  renderMinimap();
   try {
     const edge = await api(`/api/projects/${projectId}/edges`, {
       method: "POST",
@@ -5277,24 +5276,39 @@ function bindNodeInteractions() {
         sourcePort: port.dataset.port,
         pointer: { x: event.clientX - viewport.left, y: event.clientY - viewport.top },
       };
+      let portDragFrame = null;
       const movePort = moveEvent => {
-        const snapTarget = updateConnectionTarget(moveEvent.clientX, moveEvent.clientY, state.portDrag.sourceId, viewport);
-        state.portDrag.pointer = snapTarget?.pointer || { x: moveEvent.clientX - viewport.left, y: moveEvent.clientY - viewport.top };
-        state.portDrag.targetPort = snapTarget?.targetPort || null;
-        state.portDrag.snapTarget = snapTarget;
-        renderEdges();
+        if (!state.portDrag) return;
+        state.portDrag.latestPointer = { x: moveEvent.clientX, y: moveEvent.clientY };
+        if (portDragFrame !== null) return;
+        portDragFrame = requestAnimationFrame(() => {
+          portDragFrame = null;
+          const drag = state.portDrag;
+          if (!drag) return;
+          const pointer = drag.latestPointer;
+          const snapTarget = updateConnectionTarget(pointer.x, pointer.y, drag.sourceId, viewport);
+          drag.pointer = snapTarget?.pointer || { x: pointer.x - viewport.left, y: pointer.y - viewport.top };
+          drag.targetPort = snapTarget?.targetPort || null;
+          drag.snapTarget = snapTarget;
+          renderEdges();
+        });
       };
       const finishPort = async upEvent => {
         window.removeEventListener("pointermove", movePort);
         window.removeEventListener("pointerup", finishPort);
+        if (portDragFrame !== null) {
+          cancelAnimationFrame(portDragFrame);
+          portDragFrame = null;
+        }
+        const finalSnapTarget = updateConnectionTarget(upEvent.clientX, upEvent.clientY, state.portDrag.sourceId, viewport);
         const targetPort = document.elementFromPoint(upEvent.clientX, upEvent.clientY)?.closest(".node-port");
         const drag = state.portDrag;
         state.portDrag = null;
         clearConnectionTargets();
-        renderEdges();
-        const targetId = targetPort?.closest(".story-node")?.dataset.nodeId || drag.snapTarget?.targetId;
-        const targetPortName = targetPort?.dataset.port || drag.snapTarget?.targetPort;
+        const targetId = targetPort?.closest(".story-node")?.dataset.nodeId || finalSnapTarget?.targetId || drag.snapTarget?.targetId;
+        const targetPortName = targetPort?.dataset.port || finalSnapTarget?.targetPort || drag.snapTarget?.targetPort;
         if (targetId && targetPortName) await createEdgeBetween(drag.sourceId, targetId, drag.sourcePort, targetPortName);
+        else renderEdges();
       };
       window.addEventListener("pointermove", movePort);
       window.addEventListener("pointerup", finishPort, { once: true });
