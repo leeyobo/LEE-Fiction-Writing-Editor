@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v116-optimistic-edge-rendering";
+const DESKTOP_ASSET_BUILD = "v117-optimistic-canvas-deletion";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -5173,17 +5173,39 @@ async function saveSelectedEdge() {
 }
 
 async function deleteSelectedEdge() {
-  const edge = state.project?.edges.find(item => item.id === state.selectedEdgeId);
+  const project = state.project;
+  const edge = project?.edges.find(item => item.id === state.selectedEdgeId);
   if (!edge) return;
+  const projectId = project.id;
+  const mapId = edge.map_id;
+  const edgeIndex = project.edges.indexOf(edge);
+  project.edges = project.edges.filter(item => item.id !== edge.id);
+  state.selectedEdgeId = null;
+  state.selectedEdgeIds.delete(edge.id);
+  if ($("#edgeDialog").open) $("#edgeDialog").close();
+  renderEdges();
+  renderMinimap();
+  renderLinkedNodes();
   try {
     await api(`/api/edges/${edge.id}`, { method: "DELETE" });
-    state.project.edges = state.project.edges.filter(item => item.id !== edge.id);
-    state.selectedEdgeId = null;
-    state.selectedEdgeIds.delete(edge.id);
-    if ($("#edgeDialog").open) $("#edgeDialog").close();
-    renderEdges();
     toast("箭头已删除");
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (state.project === project) {
+      try {
+        await loadProject(projectId);
+      } catch (_) {
+        if (!project.edges.some(item => item.id === edge.id)) {
+          project.edges.splice(Math.min(edgeIndex, project.edges.length), 0, edge);
+        }
+        if (state.activeMapId === mapId) {
+          renderEdges();
+          renderMinimap();
+          renderLinkedNodes();
+        }
+      }
+    }
+    toast(error.message);
+  }
 }
 
 function openSelectedEdgeChapter() {
@@ -6484,38 +6506,79 @@ async function clearActiveMapCanvas() {
 }
 
 async function deleteCanvasSelection() {
+  const project = state.project;
+  if (!project) return;
   const nodeIds = state.selectedNodeIds.size ? [...state.selectedNodeIds] : (state.selectedNodeId ? [state.selectedNodeId] : []);
   const edgeIds = state.selectedEdgeIds.size ? [...state.selectedEdgeIds] : (state.selectedEdgeId ? [state.selectedEdgeId] : []);
   if (!nodeIds.length && !edgeIds.length) return;
+  const projectId = project.id;
+  const deletedNodes = new Set(nodeIds);
+  const deletedEdges = new Set(edgeIds);
+  const previousNodes = project.nodes;
+  const previousEdges = project.edges;
+  const previousNotes = project.notes;
+  project.nodes = project.nodes.filter(node => !deletedNodes.has(node.id));
+  project.edges = project.edges.filter(edge => !deletedEdges.has(edge.id) && !deletedNodes.has(edge.source_id) && !deletedNodes.has(edge.target_id));
+  project.notes = project.notes.filter(note => !deletedNodes.has(note.node_id));
+  state.selectedNodeId = null; state.selectedNodeIds.clear();
+  state.selectedEdgeId = null; state.selectedEdgeIds.clear();
+  $(".inspector").classList.add("hidden");
+  renderMap();
+  renderLinkedNodes();
   try {
     for (const edgeId of edgeIds) await api(`/api/edges/${edgeId}`, { method: "DELETE" });
     for (const nodeId of nodeIds) await api(`/api/nodes/${nodeId}`, { method: "DELETE" });
-    const deletedNodes = new Set(nodeIds); const deletedEdges = new Set(edgeIds);
-    state.project.nodes = state.project.nodes.filter(node => !deletedNodes.has(node.id));
-    state.project.edges = state.project.edges.filter(edge => !deletedEdges.has(edge.id) && !deletedNodes.has(edge.source_id) && !deletedNodes.has(edge.target_id));
-    state.project.notes = state.project.notes.filter(note => !deletedNodes.has(note.node_id));
-    state.selectedNodeId = null; state.selectedNodeIds.clear();
-    state.selectedEdgeId = null; state.selectedEdgeIds.clear();
-    $(".inspector").classList.add("hidden");
-    renderMap();
     toast(`已删除 ${nodeIds.length} 个图形、${edgeIds.length} 条连接线`);
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (state.project === project) {
+      try {
+        await loadProject(projectId);
+      } catch (_) {
+        project.nodes = previousNodes;
+        project.edges = previousEdges;
+        project.notes = previousNotes;
+        renderMap();
+        renderLinkedNodes();
+      }
+    }
+    toast(error.message);
+  }
 }
 
 async function deleteSelectedNode() {
+  const project = state.project;
   const ids = state.selectedNodeIds.size ? [...state.selectedNodeIds] : (state.selectedNodeId ? [state.selectedNodeId] : []);
-  const nodes = state.project?.nodes.filter(item => ids.includes(item.id)) || [];
+  const nodes = project?.nodes.filter(item => ids.includes(item.id)) || [];
   if (!nodes.length) return;
+  const projectId = project.id;
+  const deletedIds = new Set(ids);
+  const previousNodes = project.nodes;
+  const previousEdges = project.edges;
+  const previousNotes = project.notes;
+  project.nodes = project.nodes.filter(item => !deletedIds.has(item.id));
+  project.edges = project.edges.filter(edge => !deletedIds.has(edge.source_id) && !deletedIds.has(edge.target_id));
+  project.notes = project.notes.filter(note => !deletedIds.has(note.node_id));
+  state.selectedNodeId = null; state.selectedNodeIds.clear(); state.selectedEdgeId = null; state.selectedEdgeIds.clear();
+  $(".inspector").classList.add("hidden");
+  renderMap();
+  renderLinkedNodes();
   try {
     await Promise.all(ids.map(id => api(`/api/nodes/${id}`, { method: "DELETE" })));
-    const deletedIds = new Set(ids);
-    state.project.nodes = state.project.nodes.filter(item => !deletedIds.has(item.id));
-    state.project.edges = state.project.edges.filter(edge => !deletedIds.has(edge.source_id) && !deletedIds.has(edge.target_id));
-    state.project.notes = state.project.notes.filter(note => !deletedIds.has(note.node_id));
-    state.selectedNodeId = null; state.selectedNodeIds.clear(); state.selectedEdgeId = null; state.selectedEdgeIds.clear();
-    $(".inspector").classList.add("hidden"); renderMap();
     toast(nodes.length === 1 ? "节点已删除" : `已删除 ${nodes.length} 个图形`);
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (state.project === project) {
+      try {
+        await loadProject(projectId);
+      } catch (_) {
+        project.nodes = previousNodes;
+        project.edges = previousEdges;
+        project.notes = previousNotes;
+        renderMap();
+        renderLinkedNodes();
+      }
+    }
+    toast(error.message);
+  }
 }
 
 function mobileNavigate(target) {
