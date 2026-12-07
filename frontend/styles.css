@@ -404,6 +404,10 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .edge-layer .edge-line, .edge-layer .edge-hit { fill: none; pointer-events: stroke; cursor: pointer; }
 .edge-layer .edge-line { stroke: #6f93c5; stroke-width: 2.2; }
 .edge-layer .edge-line.selected { stroke-width: 3.2; filter: drop-shadow(0 0 3px rgba(37,99,235,.42)); }
+.edge-layer .edge-line.edge-pending { pointer-events: none; opacity: .72; stroke-dasharray: 7 5; animation: edge-saving .7s ease-in-out infinite alternate; }
+.edge-layer .edge-hit.edge-pending { pointer-events: none; }
+@keyframes edge-saving { from { opacity: .55; } to { opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .edge-layer .edge-line.edge-pending { animation: none; } }
 .edge-layer .edge-line[data-edge-color="blue"] { stroke: #6f93c5; }
 .edge-layer .edge-line[data-edge-color="violet"] { stroke: #7c3aed; }
 .edge-layer .edge-line[data-edge-color="green"] { stroke: #0f9f78; }

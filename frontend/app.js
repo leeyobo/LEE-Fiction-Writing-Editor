@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v115-remote-protection-help-dialog";
+const DESKTOP_ASSET_BUILD = "v116-optimistic-edge-rendering";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -3062,13 +3062,14 @@ function renderEdges() {
     const style = edge.line_style || "solid";
     const color = edge.color || "blue";
     const selected = edge.id === state.selectedEdgeId || state.selectedEdgeIds.has(edge.id) ? " selected" : "";
+    const pending = edge.pending ? " edge-pending" : "";
     const chapter = state.project.chapters.find(item => item.id === edge.chapter_id);
     const chapterIndex = chapter ? chapterNumberInVolume(chapter) : 0;
     const lines = [];
     if (edge.label?.trim()) lines.push(edge.label.trim().split(/\r?\n/)[0].slice(0, 28));
     if (chapter) lines.push(`链接 ${String(chapterIndex).padStart(2, "0")} · ${chapter.title.slice(0, 24)}`);
     const label = lines.length ? `<text class="edge-label" x="${middle.x}" y="${middle.y - (lines.length - 1) * 7}" text-anchor="middle">${lines.map((line, index) => `<tspan x="${middle.x}" dy="${index ? 15 : 0}">${escapeHtml(line)}</tspan>`).join("")}</text>` : "";
-    return `<path class="edge-hit" data-edge-id="${edge.id}" d="${path}"/><path class="edge-line line-${style}${selected}" data-edge-color="${color}" marker-end="url(#arrow-${color})" data-edge-id="${edge.id}" d="${path}"/>${label}`;
+    return `<path class="edge-hit${pending}" data-edge-id="${edge.id}" d="${path}"/><path class="edge-line line-${style}${selected}${pending}" data-edge-color="${color}" marker-end="url(#arrow-${color})" data-edge-id="${edge.id}" d="${path}"/>${label}`;
   }).join("");
   let preview = "";
   if (state.portDrag) {
@@ -5076,20 +5077,68 @@ function focusEdgeOnMap(edgeId) {
 
 async function createEdgeBetween(sourceId, targetId, sourcePort = "right", targetPort = "left") {
   if (sourceId === targetId) { toast("请选择另一个图形"); return null; }
+  const project = state.project;
+  if (!project) return null;
+  const projectId = project.id;
+  const sourceNode = project.nodes.find(node => node.id === sourceId);
+  const targetNode = project.nodes.find(node => node.id === targetId);
+  if (!sourceNode || !targetNode || sourceNode.map_id !== targetNode.map_id) {
+    toast("无法连接不在同一故事地图中的图形");
+    return null;
+  }
+  const mapId = sourceNode.map_id;
+  const temporaryId = `pending-edge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const optimisticEdge = {
+    id: temporaryId,
+    project_id: projectId,
+    map_id: mapId,
+    source_id: sourceId,
+    target_id: targetId,
+    label: "",
+    chapter_id: null,
+    line_style: "solid",
+    color: "blue",
+    source_port: sourcePort,
+    target_port: targetPort,
+    created_at: new Date().toISOString(),
+    pending: true,
+  };
+  project.edges.push(optimisticEdge);
+  state.selectedEdgeId = temporaryId;
+  state.selectedEdgeIds = new Set([temporaryId]);
+  state.selectedNodeId = null;
+  state.selectedNodeIds.clear();
+  renderEdges();
+  renderMinimap();
   try {
-    const edge = await api(`/api/projects/${state.project.id}/edges`, {
+    const edge = await api(`/api/projects/${projectId}/edges`, {
       method: "POST",
       body: JSON.stringify({ source_id: sourceId, target_id: targetId, label: "", source_port: sourcePort, target_port: targetPort, line_style: "solid", color: "blue" }),
     });
-    state.project.edges.push(edge);
-    state.selectedEdgeId = edge.id;
-    state.selectedEdgeIds = new Set([edge.id]);
-    state.selectedNodeId = null;
-    state.selectedNodeIds.clear();
-    renderMap();
+    const index = project.edges.findIndex(item => item.id === temporaryId);
+    if (index >= 0) project.edges[index] = edge;
+    if (state.selectedEdgeId === temporaryId) state.selectedEdgeId = edge.id;
+    if (state.selectedEdgeIds.has(temporaryId)) {
+      state.selectedEdgeIds.delete(temporaryId);
+      state.selectedEdgeIds.add(edge.id);
+    }
+    if (state.project === project && state.activeMapId === mapId) {
+      renderEdges();
+      renderMinimap();
+    }
     toast("箭头已连接；点击或右键箭头可添加备注与章节");
     return edge;
-  } catch (error) { toast(error.message); return null; }
+  } catch (error) {
+    project.edges = project.edges.filter(item => item.id !== temporaryId);
+    if (state.selectedEdgeId === temporaryId) state.selectedEdgeId = null;
+    state.selectedEdgeIds.delete(temporaryId);
+    if (state.project === project && state.activeMapId === mapId) {
+      renderEdges();
+      renderMinimap();
+    }
+    toast(error.message);
+    return null;
+  }
 }
 
 function openEdgeDialog(edgeId) {
