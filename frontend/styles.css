@@ -412,7 +412,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .edge-layer .edge-line[data-edge-color="amber"] { stroke: #e59a28; }
 .edge-layer .edge-line[data-edge-color="rose"] { stroke: #dc5670; }
 .edge-layer .edge-line[data-edge-color="slate"] { stroke: #64748b; }
-.edge-layer .edge-preview { fill: none; stroke: #2563eb; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#arrow-blue); }
+.edge-layer .edge-preview { fill: none; stroke: #2563eb; stroke-width: 2.5; marker-end: url(#arrow-blue); }
 .edge-layer .edge-hit { stroke: transparent; stroke-width: 16; marker-end: none; }
 .edge-layer .edge-line.line-dashed { stroke-dasharray: 10 7; }
 .edge-layer .edge-line.line-dotted { stroke-linecap: round; stroke-dasharray: 2 7; }
