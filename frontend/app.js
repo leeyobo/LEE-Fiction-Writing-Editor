@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v119-solid-edge-preview";
+const DESKTOP_ASSET_BUILD = "v120-startup-screen";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -85,6 +85,8 @@ const state = {
   remoteVersions: [],
   backupSyncSelectionDirection: null,
 };
+let startupProgressValue = 4;
+let startupFinishTimer = null;
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
 const nodeTypeColors = { plot: "blue", character: "violet", place: "green", conflict: "rose", note: "amber" };
@@ -218,6 +220,54 @@ function setSaveState(label, mode = "") {
   const element = $("#saveState");
   element.className = `save-state ${mode}`;
   element.innerHTML = `<i></i>${escapeHtml(tr(label))}`;
+}
+
+function startupScreenIsVisible() {
+  return document.body.classList.contains("startup-loading");
+}
+
+function updateStartupProgress(value, status, detail) {
+  if (!startupScreenIsVisible()) return;
+  const nextValue = Math.max(startupProgressValue, Math.min(100, Math.round(Number(value) || 0)));
+  startupProgressValue = nextValue;
+  const progress = $("#startupProgress");
+  const progressValue = $("#startupProgressValue");
+  const percent = $("#startupPercent");
+  if (progress) progress.setAttribute("aria-valuenow", String(nextValue));
+  if (progressValue) progressValue.style.width = `${nextValue}%`;
+  if (percent) percent.textContent = `${nextValue}%`;
+  if (status) $("#startupStatus").textContent = tr(status);
+  if (detail) $("#startupDetail").textContent = tr(detail);
+}
+
+function finishStartupScreen() {
+  if (!startupScreenIsVisible()) return;
+  clearTimeout(startupFinishTimer);
+  updateStartupProgress(
+    100,
+    t("startup.ready", {}, "工作台已准备就绪"),
+    t("startup.entering", {}, "正在进入你的作品"),
+  );
+  startupFinishTimer = setTimeout(() => {
+    document.body.classList.remove("startup-loading");
+    document.body.classList.add("startup-ready");
+    $("#startupScreen")?.setAttribute("aria-hidden", "true");
+    const app = $("#app");
+    app?.removeAttribute("inert");
+    app?.setAttribute("aria-hidden", "false");
+  }, 360);
+}
+
+function failStartupScreen(error) {
+  console.error("Application startup failed", error);
+  clearTimeout(startupFinishTimer);
+  const screen = $("#startupScreen");
+  screen?.classList.add("error");
+  $("#startupStatus").textContent = t("startup.failed", {}, "启动遇到问题");
+  $("#startupDetail").textContent = error?.message || t("startup.retryHint", {}, "请重新尝试，或打开日志文件夹排查问题");
+  const retryButton = $("#startupRetryButton");
+  retryButton.hidden = false;
+  retryButton.onclick = () => location.reload();
 }
 
 function placeToastOnTop(element) {
@@ -2475,18 +2525,23 @@ function activeDocument() {
 }
 
 async function boot() {
+  updateStartupProgress(8, t("startup.preparingAssets", {}, "正在准备桌面资源…"), t("startup.checkingEnvironment", {}, "正在检查本地数据和写作环境"));
   if (!await prepareDesktopAssets()) return;
+  updateStartupProgress(18, t("startup.loadingInterface", {}, "正在载入界面…"), t("startup.loadingLanguage", {}, "正在载入界面语言"));
   await window.MotuI18n?.init();
+  updateStartupProgress(30, t("startup.preparingWorkspace", {}, "正在准备写作工作区…"), t("startup.loadingPreferences", {}, "正在恢复当前设备的界面设置"));
   loadWritingTypography();
   loadWritingAppearance();
   loadFindPanelLayout();
   loadSplitViewLayout();
+  updateStartupProgress(40, t("startup.preparingWorkspace", {}, "正在准备写作工作区…"), t("startup.bindingActions", {}, "正在启用编辑器和故事地图"));
   bindEvents();
   $("#openLogFolderButton").hidden = !isDesktopRuntime();
   $("#openRemoteBackupButton").hidden = !isDesktopRuntime();
   for (const button of $$("[data-backup-view]")) {
     button.hidden = !isDesktopRuntime() && button.dataset.backupView !== "local";
   }
+  updateStartupProgress(47, t("startup.startingService", {}, "正在启动本地数据服务…"), t("startup.firstStartHint", {}, "首次启动或系统重启后可能需要几秒"));
   await watchDesktopBackend();
   $("#serverUrl").value = state.config.serverUrl;
   $("#apiKey").value = state.config.apiKey;
@@ -2495,7 +2550,10 @@ async function boot() {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
   await waitForDesktopBackend();
+  updateStartupProgress(74, t("startup.checkingData", {}, "正在检查写作数据…"), t("startup.verifyingDatabase", {}, "正在确认数据库状态"));
   await connect();
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  finishStartupScreen();
 }
 
 async function prepareDesktopAssets() {
@@ -2617,39 +2675,54 @@ async function waitForDesktopBackend(maxAttempts = 80) {
   if (!isDesktopRuntime() || normalizedServerUrl() !== desktopApiUrl) return;
   setSaveState(t("connection.connecting", {}, "正在连接"), "saving");
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    updateStartupProgress(
+      48 + ((attempt + 1) / maxAttempts) * 24,
+      t("startup.startingService", {}, "正在启动本地数据服务…"),
+      t("startup.firstStartHint", {}, "首次启动或系统重启后可能需要几秒"),
+    );
     try {
       const response = await fetch(`${desktopApiUrl}/api/health`, { cache: "no-store" });
-      if (response.ok) return;
+      if (response.ok) {
+        updateStartupProgress(72, t("startup.serviceReady", {}, "本地数据服务已启动"), t("startup.verifyingDatabase", {}, "正在确认数据库状态"));
+        return true;
+      }
     } catch (_) {
       // PyInstaller one-file executables need a moment to unpack on first launch.
     }
     await new Promise(resolve => setTimeout(resolve, 150));
   }
+  return false;
 }
 
 async function connect() {
   setSaveState(t("connection.connecting", {}, "正在连接"), "saving");
   try {
+    updateStartupProgress(76, t("startup.checkingData", {}, "正在检查写作数据…"), t("startup.verifyingDatabase", {}, "正在确认数据库状态"));
     const health = await api("/api/health");
     assertCompatibleApi(health);
     if (health.database?.ok === false) {
       await showRecoveryDialog(health.database.error);
-      return;
+      return false;
     }
+    updateStartupProgress(84, t("startup.loadingProjects", {}, "正在读取作品列表…"), t("startup.selectingProject", {}, "正在查找上次打开的作品"));
     state.projects = await api("/api/projects");
     if (!state.projects.length) {
       const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
       state.projects = [created];
     }
     const storedId = localStorage.getItem("motu.projectId");
+    updateStartupProgress(92, t("startup.loadingProject", {}, "正在载入作品…"), t("startup.renderingWorkspace", {}, "正在恢复章节与故事地图"));
     await loadProject(state.projects.some(item => item.id === storedId) ? storedId : state.projects[0].id);
+    updateStartupProgress(98, t("startup.rendering", {}, "正在绘制工作区…"), t("startup.almostReady", {}, "马上就好"));
     setSaveState(t("connection.connected", {}, "已同步"), "saved");
+    return true;
   } catch (error) {
     setSaveState(t("connection.failed", {}, "连接失败"), "error");
     $("#projectTitle").textContent = t("connection.serverMissing", {}, "未连接服务器");
     $("#connectionResult").textContent = error.message;
     $("#connectionResult").className = "connection-result error";
     $("#settingsDialog").showModal();
+    return false;
   }
 }
 
@@ -6605,5 +6678,5 @@ function mobileNavigate(target) {
   else $("#writeView").classList.add("active", "mobile-active");
 }
 
-boot();
+boot().catch(failStartupScreen);
 

@@ -10,8 +10,33 @@
     <link rel="stylesheet" href="styles.css" />
     <title>leeroboer · 小说编辑器</title>
   </head>
-  <body>
-    <div id="app" class="app-shell">
+  <body class="startup-loading">
+    <section id="startupScreen" class="startup-screen" role="status" aria-live="polite" aria-atomic="true">
+      <div class="startup-ambient startup-ambient-one" aria-hidden="true"></div>
+      <div class="startup-ambient startup-ambient-two" aria-hidden="true"></div>
+      <div class="startup-card">
+        <div class="startup-brand" aria-label="leeroboer 小说编辑器">
+          <span class="startup-brand-mark" aria-hidden="true">L</span>
+          <div><strong>leeroboer</strong><small data-i18n="startup.subtitle">小说创作与故事地图</small></div>
+        </div>
+        <div class="startup-copy">
+          <p class="startup-eyebrow">FICTION WRITING EDITOR</p>
+          <h1 data-i18n="startup.title">正在打开写作工作台</h1>
+          <p id="startupStatus" class="startup-status" data-i18n="startup.preparing">正在准备应用…</p>
+        </div>
+        <div class="startup-progress-heading">
+          <span id="startupDetail" data-i18n="startup.checkingEnvironment">正在检查本地数据和写作环境</span>
+          <strong id="startupPercent">4%</strong>
+        </div>
+        <div id="startupProgress" class="startup-progress" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
+          <span id="startupProgressValue" class="startup-progress-value" style="width: 4%"></span>
+        </div>
+        <button id="startupRetryButton" class="startup-retry-button" type="button" hidden data-i18n="startup.retry">重新尝试</button>
+        <p class="startup-footnote" data-i18n="startup.footnote">你的作品保存在本机，启动完成前不会修改任何内容。</p>
+      </div>
+    </section>
+
+    <div id="app" class="app-shell" inert aria-hidden="true">
       <header class="topbar">
         <div class="brand" aria-label="leeroboer 小说编辑器">
           <span class="brand-mark" aria-hidden="true">L</span>
