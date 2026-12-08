@@ -524,7 +524,7 @@ fn spawn_backend(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "尚未设置项目备份位置".to_string())?;
     let command = app
         .shell()
-        .sidecar("lee-backend-v022")
+        .sidecar("lee-backend-v023")
         .map_err(|error| error.to_string())?
         .env(
             "LEE_DATABASE_PATH",
@@ -974,6 +974,14 @@ fn close_window(app: AppHandle) -> Result<(), String> {
     window.close().map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn start_window_drag(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    window.start_dragging().map_err(|error| error.to_string())
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -997,7 +1005,8 @@ fn main() {
             set_window_title,
             minimize_window,
             toggle_maximize_window,
-            close_window
+            close_window,
+            start_window_drag
         ])
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;

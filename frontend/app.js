@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v124-recent-project-removal";
+const DESKTOP_ASSET_BUILD = "v125-native-window-drag";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -6004,6 +6004,11 @@ function bindEvents() {
   $("#titlebarMinimizeButton")?.addEventListener("click", () => desktopInvoke("minimize_window").catch(error => toast(error.message || String(error))));
   $("#titlebarMaximizeButton")?.addEventListener("click", () => desktopInvoke("toggle_maximize_window").catch(error => toast(error.message || String(error))));
   $("#titlebarCloseButton")?.addEventListener("click", () => desktopInvoke("close_window").catch(error => toast(error.message || String(error))));
+  $("#desktopTitlebar")?.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || event.target.closest("button, input, select, textarea, a, [role='menu']")) return;
+    event.preventDefault();
+    desktopInvoke("start_window_drag").catch(error => toast(error.message || String(error)));
+  });
   $("#desktopTitlebar")?.addEventListener("dblclick", event => {
     if (!event.target.closest("button")) desktopInvoke("toggle_maximize_window").catch(() => {});
   });
