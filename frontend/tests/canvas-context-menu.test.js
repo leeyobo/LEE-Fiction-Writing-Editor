@@ -35,7 +35,8 @@ function createHarness() {
     },
   };
   const viewport = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 1000, height: 700 }) };
-  const elements = { "#canvasContextMenu": menu, "#quickColorPalette": palette, "#mapViewport": viewport };
+  const layer = { listeners: {}, addEventListener(type, handler) { this.listeners[type] = handler; } };
+  const elements = { "#canvasContextMenu": menu, "#quickColorPalette": palette, "#mapViewport": viewport, "#nodeLayer": layer };
   const context = vm.createContext({
     window: {},
     location: { hostname: "localhost", protocol: "http:" },
@@ -49,9 +50,28 @@ function createHarness() {
     },
   });
   script.runInContext(context);
-  const { state, showCanvasContextMenu } = vm.runInContext("({ state, showCanvasContextMenu })", context);
+  const { state, showCanvasContextMenu, bindNodeInteractions } = vm.runInContext("({ state, showCanvasContextMenu, bindNodeInteractions })", context);
   state.project = { nodes: [{ id: "node-1" }, { id: "node-2", chapter_id: "chapter-1" }] };
-  return { state, menu, actions, palette, show: () => showCanvasContextMenu(350, 250) };
+  bindNodeInteractions();
+  const emptyRect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  const clickNodeMenu = (nodeId, rect) => {
+    let detached = false;
+    // Selecting a node re-renders the layer: old DOM elements then have zero-sized bounds.
+    context.window.onRenderMap = () => { detached = true; };
+    vm.runInContext("renderMap = () => window.onRenderMap();", context);
+    const node = { dataset: { nodeId }, getBoundingClientRect: () => detached ? emptyRect : rect };
+    const button = {
+      getBoundingClientRect: () => detached ? emptyRect : { ...rect, width: 27, height: 27 },
+      closest(selector) {
+        if (selector === ".story-node") return node;
+        if (selector === ".node-menu-button") return button;
+        return null;
+      },
+    };
+    layer.listeners.click({ target: button });
+    assert.equal(detached, true, "the real node selection must re-render the layer");
+  };
+  return { state, menu, actions, palette, viewport, clickNodeMenu, show: () => showCanvasContextMenu(350, 250) };
 }
 
 test("blank canvas without a selection does not open a menu", () => {
@@ -134,4 +154,53 @@ test("single-selection fallback IDs still permit selection actions", () => {
     assert.equal(actions.delete.hidden, false, key);
     assert.equal(actions.clear.hidden, false, key);
   }
+});
+
+test("the three-dot menu opens down and right from the node center after selection replaces its DOM", () => {
+  const { state, menu, clickNodeMenu } = createHarness();
+  state.selectedEdgeIds.add("edge-1");
+  clickNodeMenu("node-1", { left: 450, top: 300, width: 180, height: 90 });
+  assert.equal(state.selectedNodeId, "node-1");
+  assert.equal(state.selectedEdgeIds.size, 0);
+  assert.equal(menu.hidden, false);
+  assert.deepEqual(menu.style, { left: "440px", top: "295px" });
+});
+
+test("the three-dot menu follows different shapes and their screen positions after panning", () => {
+  const { menu, clickNodeMenu } = createHarness();
+  clickNodeMenu("node-1", { left: 400, top: 290, width: 180, height: 90 });
+  assert.deepEqual(menu.style, { left: "390px", top: "285px" });
+  clickNodeMenu("node-2", { left: 750, top: 280, width: 170, height: 150 });
+  assert.deepEqual(menu.style, { left: "735px", top: "305px" });
+  clickNodeMenu("node-2", { left: 630, top: 350, width: 170, height: 150 });
+  assert.deepEqual(menu.style, { left: "615px", top: "375px" });
+});
+
+test("menu size does not shift the node-center anchor when there is enough room", () => {
+  const { menu, clickNodeMenu } = createHarness();
+  menu.offsetWidth = 210;
+  menu.offsetHeight = 280;
+  clickNodeMenu("node-2", { left: 450, top: 300, width: 180, height: 90 });
+  assert.deepEqual(menu.style, { left: "440px", top: "295px" });
+});
+
+test("node menus stay within every edge of the canvas", () => {
+  for (const [left, top, expectedLeft, expectedTop] of [
+    [100, 50, "8px", "8px"],
+    [1090, 50, "818px", "8px"],
+    [100, 740, "8px", "452px"],
+    [1090, 740, "818px", "452px"],
+  ]) {
+    const { menu, clickNodeMenu } = createHarness();
+    clickNodeMenu("node-1", { left, top, width: 10, height: 10 });
+    assert.deepEqual(menu.style, { left: expectedLeft, top: expectedTop });
+  }
+});
+
+test("node menus near the canvas boundary account for the actual menu size", () => {
+  const { menu, clickNodeMenu } = createHarness();
+  menu.offsetWidth = 210;
+  menu.offsetHeight = 280;
+  clickNodeMenu("node-2", { left: 1000, top: 650, width: 180, height: 90 });
+  assert.deepEqual(menu.style, { left: "782px", top: "412px" });
 });

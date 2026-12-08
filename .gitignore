@@ -10,6 +10,7 @@ data/
 Thumbs.db
 node_modules/
 build/
+installers/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/binaries/*

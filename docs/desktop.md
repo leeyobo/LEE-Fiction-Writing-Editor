@@ -62,7 +62,9 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-生成的 NSIS 安装包位于 `src-tauri/target/release/bundle/nsis/`。
+每次成功构建后，都会在项目根目录的 `installers/` 中生成独立安装包，文件名包含版本号、架构和本地时间戳，例如 `leeroboer_0.2.4_x64_20261208-223045-123-setup.exe`。即使版本相同，也会保留旧包、不覆盖历史安装包。
+
+Tauri 的原始 NSIS 输出仍位于 `src-tauri/target/release/bundle/nsis/`。如需单独留档已有构建，可运行 `npm run desktop:archive`；该命令只复制现有安装包，不重新编译。留档脚本可用 `node --test scripts/tests/*.test.cjs` 验证。
 
 ## 单独构建或诊断 sidecar
 

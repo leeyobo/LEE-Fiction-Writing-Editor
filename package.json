@@ -7,7 +7,8 @@
     "desktop:icons": "tauri icon frontend/icon.svg -o src-tauri/icons",
     "desktop:sidecar": "python scripts/build_sidecar.py",
     "desktop:dev": "npm run desktop:icons && npm run desktop:sidecar && tauri dev",
-    "desktop:build": "npm run desktop:icons && npm run desktop:sidecar && tauri build"
+    "desktop:build": "npm run desktop:icons && npm run desktop:sidecar && tauri build && npm run desktop:archive",
+    "desktop:archive": "node scripts/archive_installer.cjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"

@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v126-canvas-context-menu";
+const DESKTOP_ASSET_BUILD = "v128-node-menu-lower-right";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -5748,9 +5748,10 @@ function bindNodeInteractions() {
     if (!element) return;
     if (event.target.closest(".node-port")) return;
     if (event.target.closest(".node-menu-button")) {
+      // Selection re-renders the node layer, so measure before the element is detached.
+      const nodeRect = element.getBoundingClientRect();
       selectNodeForActions(element.dataset.nodeId);
-      const buttonRect = event.target.closest(".node-menu-button").getBoundingClientRect();
-      showCanvasContextMenu(buttonRect.right, buttonRect.bottom + 4);
+      showCanvasContextMenu(nodeRect.left + nodeRect.width / 2, nodeRect.top + nodeRect.height / 2);
       return;
     }
     const noteCard = event.target.closest(".node-note-card");
@@ -5787,8 +5788,11 @@ function showCanvasContextMenu(clientX, clientY) {
   $("#quickColorPalette").hidden = true;
   menu.querySelector('[data-context-action="delete"]').hidden = !hasNodes && !hasEdges;
   menu.hidden = false;
-  menu.style.left = `${Math.min(viewport.width - menu.offsetWidth - 8, Math.max(8, clientX - viewport.left))}px`;
-  menu.style.top = `${Math.min(viewport.height - menu.offsetHeight - 8, Math.max(8, clientY - viewport.top))}px`;
+  const width = menu.offsetWidth; const height = menu.offsetHeight;
+  const left = clientX - viewport.left;
+  const top = clientY - viewport.top;
+  menu.style.left = `${Math.max(8, Math.min(viewport.width - width - 8, left))}px`;
+  menu.style.top = `${Math.max(8, Math.min(viewport.height - height - 8, top))}px`;
 }
 
 function edgePathIntersectsRegion(path, region, viewportBounds) {
