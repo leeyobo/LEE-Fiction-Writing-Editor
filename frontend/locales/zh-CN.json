@@ -15,6 +15,7 @@
       "file": "文件",
       "newProject": "新建项目…",
       "openProject": "打开项目…",
+      "library": "作品库…",
       "projectSettings": "项目设置…",
       "closeProject": "关闭项目",
       "exit": "退出",
@@ -271,6 +272,7 @@
       "footnote": "你的作品保存在本机，启动完成前不会修改任何内容。"
     },
     "connection": {
+      "saved": "已保存",
       "connecting": "正在连接",
       "connected": "已同步",
       "failed": "连接失败",

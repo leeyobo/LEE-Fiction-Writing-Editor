@@ -48,6 +48,7 @@
               <button id="fileOpenProjectButton" type="button" role="menuitem" data-i18n="workspace.openProject">打开项目…</button>
               <div id="fileRecentProjects" class="file-recent-projects"></div>
               <span class="file-menu-separator"></span>
+              <button id="fileLibraryButton" type="button" role="menuitem" data-i18n="workspace.library">作品库…</button>
               <button id="fileProjectSettingsButton" type="button" role="menuitem" data-i18n="workspace.projectSettings">项目设置…</button>
               <button id="fileCloseProjectButton" type="button" role="menuitem" data-i18n="workspace.closeProject">关闭项目</button>
               <span class="file-menu-separator"></span>
@@ -67,9 +68,7 @@
           <div class="brand-copy"><strong>leeroboer</strong><small>小说工作台</small></div>
         </div>
         <div class="project-heading">
-          <button id="projectPicker" class="project-picker" type="button">
-            <span id="projectTitle">正在连接…</span><span class="chevron">⌄</span>
-          </button>
+          <div class="project-name-display"><span id="projectTitle">正在连接…</span></div>
           <span id="saveState" class="save-state"><i></i>等待连接</span>
         </div>
         <nav class="view-switch" aria-label="工作区视图">

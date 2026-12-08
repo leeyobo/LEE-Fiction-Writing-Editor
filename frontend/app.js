@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v122-custom-titlebar";
+const DESKTOP_ASSET_BUILD = "v123-save-status";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -90,6 +90,7 @@ const state = {
 };
 let startupProgressValue = 4;
 let startupFinishTimer = null;
+let saveStateHideTimer = null;
 let workspaceBackupManuallyChosen = false;
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
@@ -222,8 +223,13 @@ async function apiBlob(path, options = {}) {
 
 function setSaveState(label, mode = "") {
   const element = $("#saveState");
+  clearTimeout(saveStateHideTimer);
   element.className = `save-state ${mode}`;
-  element.innerHTML = `<i></i>${escapeHtml(tr(label))}`;
+  const visibleLabel = mode === "saved" ? t("connection.saved", {}, "已保存") : label;
+  element.innerHTML = `<i></i>${escapeHtml(tr(visibleLabel))}`;
+  if (mode === "saved") {
+    saveStateHideTimer = setTimeout(() => element.classList.add("quiet-hidden"), 2000);
+  }
 }
 
 function startupScreenIsVisible() {
@@ -5969,6 +5975,7 @@ function bindEvents() {
   $("#fileMenuButton")?.addEventListener("click", event => { event.stopPropagation(); toggleFileMenu(); });
   $("#fileNewProjectButton")?.addEventListener("click", () => { closeFileMenu(); openWorkspaceCenter({ create: true }); });
   $("#fileOpenProjectButton")?.addEventListener("click", () => { closeFileMenu(); openDesktopWorkspaceFolder(); });
+  $("#fileLibraryButton")?.addEventListener("click", () => { closeFileMenu(); openProjectDialog(); });
   $("#fileProjectSettingsButton")?.addEventListener("click", () => { closeFileMenu(); openDesktopWorkspaceSettings(); });
   $("#fileCloseProjectButton")?.addEventListener("click", closeDesktopWorkspace);
   $("#fileExitButton")?.addEventListener("click", exitDesktopApplication);
@@ -6495,7 +6502,6 @@ function bindEvents() {
   $("#languageSelect").addEventListener("change", event => window.MotuI18n?.setLanguage(event.currentTarget.value));
   $("#testConnection").addEventListener("click", testConnection);
   $("#saveSettings").addEventListener("click", saveSettings);
-  $("#projectPicker").addEventListener("click", openProjectDialog);
   $("#createProjectButton").addEventListener("click", createProject);
   $("#projectList").addEventListener("click", event => {
     const item = event.target.closest(".project-option");

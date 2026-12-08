@@ -91,10 +91,10 @@ body.startup-ready .startup-screen { visibility: hidden; opacity: 0; pointer-eve
 .file-recent-projects button { display: grid; gap: 2px; }
 .file-recent-projects button small { overflow: hidden; color: var(--muted); font-size: 10px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .project-heading { min-width: 0; display: flex; align-items: center; gap: 14px; padding-left: 20px; }
-.project-picker { min-width: 0; max-width: 360px; display: flex; gap: 8px; align-items: center; border: 0; background: transparent; font-weight: 600; font-size: 15px; cursor: pointer; }
-.project-picker span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.chevron { color: var(--muted); }
-.save-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.project-name-display { min-width: 0; max-width: 360px; display: flex; align-items: center; font-weight: 700; font-size: 15px; }
+.project-name-display span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.save-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; opacity: 1; transition: opacity .24s ease; }
+.save-state.quiet-hidden { opacity: 0; pointer-events: none; }
 .save-state i { width: 7px; height: 7px; border-radius: 50%; background: #aeb2c0; }
 .save-state.saved i { background: #55ad78; }
 .save-state.saving i { background: #e5a443; animation: pulse 1s infinite; }
@@ -1232,7 +1232,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .brand-copy { display: none; }
   .brand-mark { width: 35px; height: 35px; border-radius: 10px; }
   .project-heading { justify-content: center; padding: 0; }
-  .project-picker { font-size: 14px; }
+  .project-name-display { font-size: 14px; }
   .project-transfer-button { padding: 6px 7px; font-size: 10px; }
   .primary-quiet { padding: 8px 9px; font-size: 0; }
   .primary-quiet::after { content: "⚙"; font-size: 16px; }
