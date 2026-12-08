@@ -11,6 +11,39 @@
       "requestFailed": "Request failed ({{status}})"
     },
     "language": { "label": "Interface language", "hint": "The page reloads automatically after switching languages." },
+    "workspace": {
+      "file": "File",
+      "newProject": "New Project…",
+      "openProject": "Open Project…",
+      "projectSettings": "Project Settings…",
+      "closeProject": "Close Project",
+      "exit": "Exit",
+      "center": "Project Center",
+      "intro": "Each project has its own database and backup location. The app reopens your current project next time.",
+      "recent": "Recent Projects",
+      "openFolder": "Open Existing Project",
+      "name": "Project Name",
+      "location": "Project Location",
+      "backupLocation": "Backup Location",
+      "choose": "Choose…",
+      "migrateLegacy": "Copy and migrate existing writing data",
+      "createAndOpen": "Create and Open",
+      "createProject": "Create New Project",
+      "projectSettingsTitle": "Project Settings",
+      "backupChangeHint": "When the backup location changes, existing backups are copied to the new location and the old files are kept.",
+      "desktopOnly": "Folder-based projects are available in the desktop app only.",
+      "open": "Open",
+      "missing": "Location unavailable",
+      "noRecent": "No recent projects yet. Create a new project or open an existing one.",
+      "legacyPath": "Existing data: {{path}}",
+      "requiredFields": "Enter a project name and choose project and backup locations.",
+      "creating": "Creating…",
+      "opening": "Opening “{{name}}”…",
+      "requiredSettings": "Project name and backup location are required.",
+      "settingsSaved": "Project settings saved.",
+      "checking": "Checking projects…",
+      "checkingHint": "Reading recent projects and storage locations"
+    },
     "backups": {
       "title": "Backup & Recovery",
       "localTab": "Local Backups",
@@ -752,5 +785,10 @@
     ,"颜色": "Color"
     ,"，一次启动前端与后端。": " to start the frontend and backend together."
     ,"查看远程保护说明": "View remote protection help"
+    ,"例如：我的第一部长篇小说": "For example: My First Novel"
+    ,"请选择磁盘文件夹": "Choose a folder on disk"
+    ,"默认使用项目文件夹中的 backups": "Defaults to the backups folder inside the project"
+    ,"最小化": "Minimize"
+    ,"最大化": "Maximize"
   }
 }

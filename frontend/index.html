@@ -37,10 +37,34 @@
     </section>
 
     <div id="app" class="app-shell" inert aria-hidden="true">
+      <div id="desktopTitlebar" class="desktop-titlebar" data-tauri-drag-region hidden>
+        <div class="desktop-titlebar-leading" data-tauri-drag-region>
+          <img src="icon.svg" alt="" aria-hidden="true" draggable="false" />
+          <strong data-tauri-drag-region>leeroboer</strong>
+          <div id="desktopFileMenu" class="desktop-file-menu">
+            <button id="fileMenuButton" class="file-menu-button" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n="workspace.file">文件</button>
+            <div id="fileMenuPanel" class="file-menu-panel" role="menu" hidden>
+              <button id="fileNewProjectButton" type="button" role="menuitem" data-i18n="workspace.newProject">新建项目…</button>
+              <button id="fileOpenProjectButton" type="button" role="menuitem" data-i18n="workspace.openProject">打开项目…</button>
+              <div id="fileRecentProjects" class="file-recent-projects"></div>
+              <span class="file-menu-separator"></span>
+              <button id="fileProjectSettingsButton" type="button" role="menuitem" data-i18n="workspace.projectSettings">项目设置…</button>
+              <button id="fileCloseProjectButton" type="button" role="menuitem" data-i18n="workspace.closeProject">关闭项目</button>
+              <span class="file-menu-separator"></span>
+              <button id="fileExitButton" type="button" role="menuitem" data-i18n="workspace.exit">退出</button>
+            </div>
+          </div>
+        </div>
+        <div class="desktop-window-controls">
+          <button id="titlebarMinimizeButton" type="button" aria-label="最小化">—</button>
+          <button id="titlebarMaximizeButton" type="button" aria-label="最大化">□</button>
+          <button id="titlebarCloseButton" class="titlebar-close-button" type="button" aria-label="关闭">×</button>
+        </div>
+      </div>
       <header class="topbar">
         <div class="brand" aria-label="leeroboer 小说编辑器">
           <span class="brand-mark" aria-hidden="true">L</span>
-          <div><strong>leeroboer</strong><small>小说工作台</small></div>
+          <div class="brand-copy"><strong>leeroboer</strong><small>小说工作台</small></div>
         </div>
         <div class="project-heading">
           <button id="projectPicker" class="project-picker" type="button">
@@ -460,6 +484,38 @@
         <div id="connectionResult" class="connection-result"></div>
         <p class="connection-help">本地开发：在项目根目录运行 <code>python dev.py</code>，一次启动前端与后端。</p>
         <div class="modal-actions"><button id="testConnection" class="secondary-button" type="button">测试连接</button><button id="saveSettings" class="primary-button" type="button">保存并连接</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="workspaceDialog" class="modal workspace-modal" aria-labelledby="workspaceDialogTitle">
+      <form id="workspaceForm">
+        <div class="modal-heading"><div><p class="eyebrow">PROJECT WORKSPACE</p><h2 id="workspaceDialogTitle" data-i18n="workspace.center">项目中心</h2></div><button id="workspaceDialogClose" type="button" aria-label="关闭">×</button></div>
+        <p id="workspaceDialogIntro" class="modal-copy" data-i18n="workspace.intro">每个项目都有独立的数据库与备份位置。打开项目后，下次启动会自动回到这里。</p>
+        <section id="workspaceRecentSection" class="workspace-recent-section">
+          <div class="workspace-section-heading"><strong data-i18n="workspace.recent">最近项目</strong><button id="workspaceOpenFolderButton" class="secondary-button" type="button" data-i18n="workspace.openFolder">打开已有项目</button></div>
+          <div id="workspaceRecentList" class="workspace-recent-list"></div>
+        </section>
+        <section id="workspaceCreateSection" class="workspace-create-section" hidden>
+          <label><span data-i18n="workspace.name">项目名称</span><input id="workspaceProjectName" maxlength="100" autocomplete="off" placeholder="例如：我的第一部长篇小说" /></label>
+          <label><span data-i18n="workspace.location">项目存储位置</span><div class="workspace-path-picker"><input id="workspaceProjectPath" readonly placeholder="请选择磁盘文件夹" /><button id="chooseWorkspaceProjectPath" class="secondary-button" type="button" data-i18n="workspace.choose">选择…</button></div></label>
+          <label><span data-i18n="workspace.backupLocation">文件备份位置</span><div class="workspace-path-picker"><input id="workspaceBackupPath" readonly placeholder="默认使用项目文件夹中的 backups" /><button id="chooseWorkspaceBackupPath" class="secondary-button" type="button" data-i18n="workspace.choose">选择…</button></div></label>
+          <label id="workspaceMigrateLegacyRow" class="workspace-migration-option" hidden><input id="workspaceMigrateLegacy" type="checkbox" checked /><span><strong data-i18n="workspace.migrateLegacy">复制并迁移现有作品数据</strong><small id="workspaceLegacyPath"></small></span></label>
+          <p id="workspaceFormError" class="workspace-form-error" aria-live="polite"></p>
+          <div class="modal-actions"><button id="cancelWorkspaceCreate" class="secondary-button" type="button" data-i18n="common.cancel">取消</button><button id="confirmWorkspaceCreate" class="primary-button" type="submit" data-i18n="workspace.createAndOpen">创建并打开</button></div>
+        </section>
+        <div id="workspaceStartActions" class="workspace-start-actions"><button id="workspaceNewProjectButton" class="primary-button" type="button" data-i18n="workspace.createProject">创建新项目</button><button id="workspaceOpenProjectButton" class="secondary-button" type="button" data-i18n="workspace.openProject">打开项目…</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="workspaceSettingsDialog" class="modal workspace-settings-modal" aria-labelledby="workspaceSettingsTitle">
+      <form id="workspaceSettingsForm" method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow">PROJECT SETTINGS</p><h2 id="workspaceSettingsTitle" data-i18n="workspace.projectSettingsTitle">项目设置</h2></div><button value="cancel" type="submit" formmethod="dialog" aria-label="关闭">×</button></div>
+        <label><span data-i18n="workspace.name">项目名称</span><input id="workspaceSettingsName" maxlength="100" autocomplete="off" /></label>
+        <label><span data-i18n="workspace.location">项目存储位置</span><input id="workspaceSettingsPath" readonly /></label>
+        <label><span data-i18n="workspace.backupLocation">文件备份位置</span><div class="workspace-path-picker"><input id="workspaceSettingsBackupPath" readonly /><button id="chooseWorkspaceSettingsBackupPath" class="secondary-button" type="button" data-i18n="workspace.choose">选择…</button></div></label>
+        <p class="connection-help" data-i18n="workspace.backupChangeHint">修改备份位置时，现有备份会复制到新位置，旧文件仍会保留。</p>
+        <p id="workspaceSettingsError" class="workspace-form-error" aria-live="polite"></p>
+        <div class="modal-actions"><button class="secondary-button" value="cancel" type="submit" formmethod="dialog" data-i18n="common.cancel">取消</button><button id="saveWorkspaceSettingsButton" class="primary-button" type="button" data-i18n="common.save">保存</button></div>
       </form>
     </dialog>
 

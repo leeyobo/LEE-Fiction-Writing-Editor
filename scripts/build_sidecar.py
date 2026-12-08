@@ -21,7 +21,7 @@ BACKEND = ROOT / "backend"
 ENTRY = BACKEND / "desktop_entry.py"
 BUILD_ROOT = ROOT / "build" / "desktop-sidecar"
 BINARY_DIR = ROOT / "src-tauri" / "binaries"
-SIDECAR_NAME = "lee-backend-v020"
+SIDECAR_NAME = "lee-backend-v021"
 
 
 def target_triple(explicit: Optional[str]) -> str:

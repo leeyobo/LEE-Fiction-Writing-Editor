@@ -3,13 +3,14 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v120-startup-screen";
+const DESKTOP_ASSET_BUILD = "v122-custom-titlebar";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
   || location.hostname === "tauri.localhost"
   || location.protocol === "tauri:",
 );
+document.body.classList.toggle("desktop-runtime", isDesktopRuntime());
 const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
 const currentLanguage = () => window.MotuI18n?.language || "zh-CN";
 const tr = source => window.MotuI18n?.translateSource(source) || source;
@@ -84,9 +85,12 @@ const state = {
   remoteInfo: null,
   remoteVersions: [],
   backupSyncSelectionDirection: null,
+  desktopProjectState: null,
+  desktopWorkspace: null,
 };
 let startupProgressValue = 4;
 let startupFinishTimer = null;
+let workspaceBackupManuallyChosen = false;
 
 const nodeTypeNames = { plot: "情节", character: "人物", place: "地点", conflict: "冲突", note: "便签" };
 const nodeTypeColors = { plot: "blue", character: "violet", place: "green", conflict: "rose", note: "amber" };
@@ -1420,6 +1424,15 @@ async function changeBackupFolder() {
       method: "PUT",
       body: JSON.stringify({ directory, copy_existing: true }),
     });
+    if (state.desktopWorkspace) {
+      const record = await desktopInvoke("update_current_desktop_project", {
+        name: state.desktopWorkspace.name,
+        backupPath: result.backup_directory || directory,
+      });
+      rememberDesktopWorkspaceRecord(record);
+      applyDesktopWorkspaceIdentity(record);
+      renderWorkspaceRecentProjects();
+    }
     await loadBackups();
     toast(t("backups.locationChanged", { count: result.copied_files || 0 }, `备份位置已修改，并迁移了 ${result.copied_files || 0} 个文件`));
   } catch (error) {
@@ -2524,6 +2537,265 @@ function activeDocument() {
   return activeChapter();
 }
 
+function desktopInvoke(command, args = {}) {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return Promise.reject(new Error(t("workspace.desktopOnly", {}, "项目文件夹功能仅在桌面版中可用")));
+  return invoke(command, args);
+}
+
+function joinDesktopPath(base, child) {
+  const cleanBase = String(base || "").replace(/[\\/]+$/, "");
+  const separator = cleanBase.includes("\\") ? "\\" : "/";
+  return `${cleanBase}${separator}${child}`;
+}
+
+function applyDesktopWorkspaceIdentity(workspace) {
+  if (!workspace) return;
+  state.desktopWorkspace = workspace;
+  const title = `leeroboer — ${workspace.name}`;
+  document.title = title;
+  if ($("#projectTitle")) $("#projectTitle").textContent = workspace.name;
+  desktopInvoke("set_window_title", { title }).catch(() => {});
+}
+
+function rememberDesktopWorkspaceRecord(record) {
+  if (!record || !state.desktopProjectState) return;
+  state.desktopProjectState.current = record;
+  const recent = state.desktopProjectState.recent || [];
+  const previous = recent.find(project => project.id === record.id);
+  state.desktopProjectState.recent = [
+    { ...previous, ...record, available: true },
+    ...recent.filter(project => project.id !== record.id && project.path !== record.path),
+  ].slice(0, 20);
+}
+
+function renderWorkspaceRecentProjects() {
+  const recent = state.desktopProjectState?.recent || [];
+  const list = $("#workspaceRecentList");
+  if (list) {
+    list.innerHTML = recent.length
+      ? recent.map((project, index) => `<button class="workspace-recent-item" type="button" data-workspace-index="${index}" ${project.available ? "" : "disabled"}><span class="workspace-recent-copy"><strong>${escapeHtml(project.name)}</strong><small>${escapeHtml(project.path)}</small></span><span class="workspace-recent-status">${project.available ? escapeHtml(t("workspace.open", {}, "打开")) : escapeHtml(t("workspace.missing", {}, "位置不可用"))}</span></button>`).join("")
+      : `<p class="workspace-empty">${escapeHtml(t("workspace.noRecent", {}, "还没有最近项目，请创建新项目或打开已有项目。"))}</p>`;
+  }
+  const menuList = $("#fileRecentProjects");
+  if (menuList) {
+    const available = recent.filter(project => project.available).slice(0, 5);
+    menuList.innerHTML = available.length
+      ? `<span class="file-recent-heading">${escapeHtml(t("workspace.recent", {}, "最近项目"))}</span>${available.map(project => {
+        const index = recent.indexOf(project);
+        return `<button type="button" role="menuitem" data-file-workspace-index="${index}"><span>${escapeHtml(project.name)}</span><small>${escapeHtml(project.path)}</small></button>`;
+      }).join("")}`
+      : "";
+  }
+  const hasCurrent = Boolean(state.desktopWorkspace);
+  $("#fileProjectSettingsButton")?.toggleAttribute("disabled", !hasCurrent);
+  $("#fileCloseProjectButton")?.toggleAttribute("disabled", !hasCurrent);
+}
+
+function setWorkspaceCreateMode(enabled) {
+  $("#workspaceCreateSection").hidden = !enabled;
+  $("#workspaceStartActions").hidden = enabled;
+  if (!enabled) return;
+  workspaceBackupManuallyChosen = false;
+  $("#workspaceProjectName").value = "";
+  $("#workspaceProjectPath").value = "";
+  $("#workspaceBackupPath").value = "";
+  $("#workspaceFormError").textContent = "";
+  const legacyAvailable = Boolean(state.desktopProjectState?.legacyAvailable);
+  const migrationRow = $("#workspaceMigrateLegacyRow");
+  migrationRow.hidden = !legacyAvailable;
+  $("#workspaceMigrateLegacy").checked = legacyAvailable && Boolean(state.desktopProjectState?.needsSetup);
+  $("#workspaceLegacyPath").textContent = legacyAvailable
+    ? t("workspace.legacyPath", { path: state.desktopProjectState.legacyDatabasePath }, `旧数据：${state.desktopProjectState.legacyDatabasePath}`)
+    : "";
+  requestAnimationFrame(() => $("#workspaceProjectName")?.focus());
+}
+
+function openWorkspaceCenter({ create = false, required = false } = {}) {
+  renderWorkspaceRecentProjects();
+  const dialog = $("#workspaceDialog");
+  $("#workspaceDialogClose").hidden = required;
+  dialog.dataset.required = required ? "true" : "false";
+  setWorkspaceCreateMode(create);
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeFileMenu() {
+  const panel = $("#fileMenuPanel");
+  if (!panel) return;
+  panel.hidden = true;
+  $("#fileMenuButton")?.setAttribute("aria-expanded", "false");
+}
+
+function toggleFileMenu() {
+  const panel = $("#fileMenuPanel");
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  $("#fileMenuButton")?.setAttribute("aria-expanded", String(!panel.hidden));
+  if (!panel.hidden) renderWorkspaceRecentProjects();
+}
+
+async function chooseWorkspaceProjectPath() {
+  try {
+    const directory = await desktopInvoke("choose_project_directory");
+    if (!directory) return;
+    $("#workspaceProjectPath").value = directory;
+    if (!workspaceBackupManuallyChosen) $("#workspaceBackupPath").value = joinDesktopPath(directory, "backups");
+  } catch (error) {
+    $("#workspaceFormError").textContent = error.message || String(error);
+  }
+}
+
+async function chooseWorkspaceBackupPath(targetSelector = "#workspaceBackupPath") {
+  try {
+    const directory = await desktopInvoke("choose_backup_directory");
+    if (!directory) return;
+    $(targetSelector).value = directory;
+    if (targetSelector === "#workspaceBackupPath") workspaceBackupManuallyChosen = true;
+  } catch (error) {
+    const errorTarget = targetSelector === "#workspaceBackupPath" ? "#workspaceFormError" : "#workspaceSettingsError";
+    $(errorTarget).textContent = error.message || String(error);
+  }
+}
+
+async function restartIntoDesktopProject(record) {
+  rememberDesktopWorkspaceRecord(record);
+  applyDesktopWorkspaceIdentity(record);
+  toast(t("workspace.opening", { name: record.name }, `正在打开项目“${record.name}”…`));
+  await desktopInvoke("restart_application");
+}
+
+async function createDesktopWorkspace(event) {
+  event?.preventDefault();
+  const button = $("#confirmWorkspaceCreate");
+  const name = $("#workspaceProjectName").value.trim();
+  const projectPath = $("#workspaceProjectPath").value.trim();
+  const backupPath = $("#workspaceBackupPath").value.trim() || (projectPath ? joinDesktopPath(projectPath, "backups") : "");
+  const errorTarget = $("#workspaceFormError");
+  errorTarget.textContent = "";
+  if (!name || !projectPath || !backupPath) {
+    errorTarget.textContent = t("workspace.requiredFields", {}, "请填写项目名称，并选择项目与备份位置。");
+    return;
+  }
+  button.disabled = true;
+  button.textContent = t("workspace.creating", {}, "正在创建…");
+  try {
+    const record = await desktopInvoke("create_desktop_project", {
+      name,
+      projectPath,
+      backupPath,
+      migrateLegacy: !$("#workspaceMigrateLegacyRow").hidden && $("#workspaceMigrateLegacy").checked,
+    });
+    await restartIntoDesktopProject(record);
+  } catch (error) {
+    errorTarget.textContent = error.message || String(error);
+  } finally {
+    button.disabled = false;
+    button.textContent = t("workspace.createAndOpen", {}, "创建并打开");
+  }
+}
+
+async function openDesktopWorkspaceFolder() {
+  try {
+    const directory = await desktopInvoke("choose_project_directory");
+    if (!directory) return;
+    const record = await desktopInvoke("open_desktop_project", { projectPath: directory });
+    await restartIntoDesktopProject(record);
+  } catch (error) {
+    const target = $("#workspaceFormError");
+    if (target) target.textContent = error.message || String(error);
+    toast(error.message || String(error));
+  }
+}
+
+async function openRecentDesktopWorkspace(index) {
+  const project = state.desktopProjectState?.recent?.[index];
+  if (!project?.available) return;
+  try {
+    const record = await desktopInvoke("open_desktop_project", { projectPath: project.path });
+    await restartIntoDesktopProject(record);
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+function openDesktopWorkspaceSettings() {
+  const workspace = state.desktopWorkspace;
+  if (!workspace) return;
+  $("#workspaceSettingsName").value = workspace.name;
+  $("#workspaceSettingsPath").value = workspace.path;
+  $("#workspaceSettingsBackupPath").value = workspace.backupPath;
+  $("#workspaceSettingsError").textContent = "";
+  $("#workspaceSettingsDialog").showModal();
+}
+
+async function saveDesktopWorkspaceSettings() {
+  const workspace = state.desktopWorkspace;
+  if (!workspace) return;
+  const button = $("#saveWorkspaceSettingsButton");
+  const name = $("#workspaceSettingsName").value.trim();
+  const backupPath = $("#workspaceSettingsBackupPath").value.trim();
+  const errorTarget = $("#workspaceSettingsError");
+  errorTarget.textContent = "";
+  if (!name || !backupPath) {
+    errorTarget.textContent = t("workspace.requiredSettings", {}, "项目名称和备份位置不能为空。");
+    return;
+  }
+  button.disabled = true;
+  try {
+    if (backupPath !== workspace.backupPath) {
+      await flushPendingProjectEdits();
+      await api("/api/backups/settings", {
+        method: "PUT",
+        body: JSON.stringify({ directory: backupPath, copy_existing: true }),
+      });
+    }
+    const record = await desktopInvoke("update_current_desktop_project", { name, backupPath });
+    rememberDesktopWorkspaceRecord(record);
+    applyDesktopWorkspaceIdentity(record);
+    renderWorkspaceRecentProjects();
+    $("#workspaceSettingsDialog").close();
+    if (backupPath !== workspace.backupPath) await loadBackups();
+    toast(t("workspace.settingsSaved", {}, "项目设置已保存"));
+  } catch (error) {
+    errorTarget.textContent = error.message || String(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function closeDesktopWorkspace() {
+  closeFileMenu();
+  try {
+    await flushPendingProjectEdits();
+    await desktopInvoke("close_current_desktop_project");
+    await desktopInvoke("restart_application");
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+async function exitDesktopApplication() {
+  closeFileMenu();
+  try {
+    await flushPendingProjectEdits();
+    await desktopInvoke("exit_application");
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+async function initializeDesktopWorkspace() {
+  if (!isDesktopRuntime()) return true;
+  updateStartupProgress(44, t("workspace.checking", {}, "正在检查项目…"), t("workspace.checkingHint", {}, "正在读取最近项目和存储位置"));
+  const projectState = await desktopInvoke("get_desktop_project_state");
+  state.desktopProjectState = projectState;
+  state.desktopWorkspace = projectState.current || null;
+  $("#desktopTitlebar").hidden = false;
+  renderWorkspaceRecentProjects();
+  if (projectState.current) {
+    applyDesktopWorkspaceIdentity(projectState.current);
+    return true;
+  }
+  finishStartupScreen();
+  setTimeout(() => openWorkspaceCenter({ create: projectState.recent.length === 0, required: true }), 420);
+  return false;
+}
+
 async function boot() {
   updateStartupProgress(8, t("startup.preparingAssets", {}, "正在准备桌面资源…"), t("startup.checkingEnvironment", {}, "正在检查本地数据和写作环境"));
   if (!await prepareDesktopAssets()) return;
@@ -2541,6 +2813,7 @@ async function boot() {
   for (const button of $$("[data-backup-view]")) {
     button.hidden = !isDesktopRuntime() && button.dataset.backupView !== "local";
   }
+  if (!await initializeDesktopWorkspace()) return;
   updateStartupProgress(47, t("startup.startingService", {}, "正在启动本地数据服务…"), t("startup.firstStartHint", {}, "首次启动或系统重启后可能需要几秒"));
   await watchDesktopBackend();
   $("#serverUrl").value = state.config.serverUrl;
@@ -2707,7 +2980,7 @@ async function connect() {
     updateStartupProgress(84, t("startup.loadingProjects", {}, "正在读取作品列表…"), t("startup.selectingProject", {}, "正在查找上次打开的作品"));
     state.projects = await api("/api/projects");
     if (!state.projects.length) {
-      const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
+      const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: state.desktopWorkspace?.name || t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
       state.projects = [created];
     }
     const storedId = localStorage.getItem("motu.projectId");
@@ -2773,7 +3046,7 @@ async function loadProject(projectId) {
 
 function renderAll() {
   if (!state.project) return;
-  $("#projectTitle").textContent = state.project.title;
+  $("#projectTitle").textContent = state.desktopWorkspace?.name || state.project.title;
   renderStoryMaps();
   renderChapters();
   renderEditor();
@@ -5687,6 +5960,44 @@ function bindCanvasSelection() {
 }
 
 function bindEvents() {
+  $("#titlebarMinimizeButton")?.addEventListener("click", () => desktopInvoke("minimize_window").catch(error => toast(error.message || String(error))));
+  $("#titlebarMaximizeButton")?.addEventListener("click", () => desktopInvoke("toggle_maximize_window").catch(error => toast(error.message || String(error))));
+  $("#titlebarCloseButton")?.addEventListener("click", () => desktopInvoke("close_window").catch(error => toast(error.message || String(error))));
+  $("#desktopTitlebar")?.addEventListener("dblclick", event => {
+    if (!event.target.closest("button")) desktopInvoke("toggle_maximize_window").catch(() => {});
+  });
+  $("#fileMenuButton")?.addEventListener("click", event => { event.stopPropagation(); toggleFileMenu(); });
+  $("#fileNewProjectButton")?.addEventListener("click", () => { closeFileMenu(); openWorkspaceCenter({ create: true }); });
+  $("#fileOpenProjectButton")?.addEventListener("click", () => { closeFileMenu(); openDesktopWorkspaceFolder(); });
+  $("#fileProjectSettingsButton")?.addEventListener("click", () => { closeFileMenu(); openDesktopWorkspaceSettings(); });
+  $("#fileCloseProjectButton")?.addEventListener("click", closeDesktopWorkspace);
+  $("#fileExitButton")?.addEventListener("click", exitDesktopApplication);
+  $("#fileRecentProjects")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-file-workspace-index]");
+    if (!button) return;
+    closeFileMenu();
+    openRecentDesktopWorkspace(Number(button.dataset.fileWorkspaceIndex));
+  });
+  $("#workspaceNewProjectButton")?.addEventListener("click", () => setWorkspaceCreateMode(true));
+  $("#workspaceOpenProjectButton")?.addEventListener("click", openDesktopWorkspaceFolder);
+  $("#workspaceOpenFolderButton")?.addEventListener("click", openDesktopWorkspaceFolder);
+  $("#chooseWorkspaceProjectPath")?.addEventListener("click", chooseWorkspaceProjectPath);
+  $("#chooseWorkspaceBackupPath")?.addEventListener("click", () => chooseWorkspaceBackupPath("#workspaceBackupPath"));
+  $("#cancelWorkspaceCreate")?.addEventListener("click", () => setWorkspaceCreateMode(false));
+  $("#workspaceForm")?.addEventListener("submit", createDesktopWorkspace);
+  $("#workspaceRecentList")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-workspace-index]");
+    if (button) openRecentDesktopWorkspace(Number(button.dataset.workspaceIndex));
+  });
+  $("#workspaceDialogClose")?.addEventListener("click", () => {
+    const dialog = $("#workspaceDialog");
+    if (dialog.dataset.required !== "true") dialog.close();
+  });
+  $("#workspaceDialog")?.addEventListener("cancel", event => {
+    if (event.currentTarget.dataset.required === "true") event.preventDefault();
+  });
+  $("#chooseWorkspaceSettingsBackupPath")?.addEventListener("click", () => chooseWorkspaceBackupPath("#workspaceSettingsBackupPath"));
+  $("#saveWorkspaceSettingsButton")?.addEventListener("click", saveDesktopWorkspaceSettings);
   $$(".view-button").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
   $("#collapseStoryMapsButton").addEventListener("click", () => {
     state.storyMapsCollapsed = !state.storyMapsCollapsed;
@@ -6390,6 +6701,7 @@ function bindEvents() {
   bindMinimapInteractions();
   bindFindPanelDrag();
   document.addEventListener("pointerdown", event => {
+    if (!event.target.closest("#desktopFileMenu")) closeFileMenu();
     if (!event.target.closest("#canvasContextMenu")) $("#canvasContextMenu").hidden = true;
     if (!event.target.closest("#shortcutPanel") && !event.target.closest("#shortcutHelpButton")) setShortcutPanel(false);
     if (!event.target.closest("#typographyPanel") && !event.target.closest("#typographyButton")) setTypographyPanel(false);
@@ -6399,6 +6711,18 @@ function bindEvents() {
   });
   document.addEventListener("keydown", event => {
     const modifier = event.ctrlKey || event.metaKey;
+    if (isDesktopRuntime() && modifier && event.shiftKey && event.code === "KeyN") {
+      event.preventDefault();
+      closeFileMenu();
+      openWorkspaceCenter({ create: true });
+      return;
+    }
+    if (isDesktopRuntime() && modifier && !event.shiftKey && event.code === "KeyO") {
+      event.preventDefault();
+      closeFileMenu();
+      openDesktopWorkspaceFolder();
+      return;
+    }
     if (modifier && (event.code === "KeyF" || event.code === "KeyH")) {
       event.preventDefault();
       if (!$("#writeView").classList.contains("active")) switchView("write");

@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_shell::{
@@ -38,8 +39,9 @@ struct DesktopState {
     token: String,
     shutting_down: AtomicBool,
     restarts: Mutex<Vec<Instant>>,
-    data_dir: PathBuf,
-    backup_dir: PathBuf,
+    app_data_dir: PathBuf,
+    database_path: Option<PathBuf>,
+    backup_dir: Option<PathBuf>,
     log_dir: PathBuf,
     _instance_lock: Option<TcpListener>,
 }
@@ -48,6 +50,58 @@ enum InstanceClaim {
     Owned(TcpListener),
     AlreadyRunning,
     Unavailable,
+}
+
+const PROJECTS_REGISTRY_FILE: &str = "projects.json";
+const PROJECT_MANIFEST_DIR: &str = ".leeroboer";
+const PROJECT_MANIFEST_FILE: &str = "project.json";
+const PROJECT_DATABASE_FILE: &str = "project.db";
+const PROJECT_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectRecord {
+    id: String,
+    name: String,
+    path: String,
+    backup_path: String,
+    created_at: String,
+    last_opened_at: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectRegistry {
+    current_project_id: Option<String>,
+    recent: Vec<ProjectRecord>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectManifest {
+    schema_version: u32,
+    id: String,
+    name: String,
+    created_at: String,
+    backup_directory: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentProjectItem {
+    #[serde(flatten)]
+    project: ProjectRecord,
+    available: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopProjectState {
+    current: Option<ProjectRecord>,
+    recent: Vec<RecentProjectItem>,
+    needs_setup: bool,
+    legacy_available: bool,
+    legacy_database_path: String,
 }
 
 fn utc_timestamp() -> String {
@@ -74,11 +128,199 @@ fn utc_timestamp() -> String {
     )
 }
 
+fn registry_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(PROJECTS_REGISTRY_FILE)
+}
+
+fn project_manifest_path(project_dir: &Path) -> PathBuf {
+    project_dir
+        .join(PROJECT_MANIFEST_DIR)
+        .join(PROJECT_MANIFEST_FILE)
+}
+
+fn project_database_path(project_dir: &Path) -> PathBuf {
+    project_dir
+        .join(PROJECT_MANIFEST_DIR)
+        .join(PROJECT_DATABASE_FILE)
+}
+
+fn load_project_registry(app_data_dir: &Path) -> ProjectRegistry {
+    fs::read_to_string(registry_path(app_data_dir))
+        .ok()
+        .and_then(|text| serde_json::from_str::<ProjectRegistry>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_json_file<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    let payload = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+    fs::write(&temporary, payload).map_err(|error| error.to_string())?;
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    fs::rename(&temporary, path).map_err(|error| error.to_string())
+}
+
+fn save_project_registry(app_data_dir: &Path, registry: &ProjectRegistry) -> Result<(), String> {
+    write_json_file(&registry_path(app_data_dir), registry)
+}
+
+fn read_project_manifest(project_dir: &Path) -> Result<ProjectManifest, String> {
+    let path = project_manifest_path(project_dir);
+    let text = fs::read_to_string(&path)
+        .map_err(|_| format!("所选文件夹不是 leeroboer 项目：{}", path.display()))?;
+    let manifest = serde_json::from_str::<ProjectManifest>(&text)
+        .map_err(|error| format!("项目配置损坏：{error}"))?;
+    if manifest.schema_version > PROJECT_SCHEMA_VERSION {
+        return Err(format!(
+            "项目由更高版本的 leeroboer 创建（项目版本 {}，当前支持 {}）",
+            manifest.schema_version, PROJECT_SCHEMA_VERSION
+        ));
+    }
+    if manifest.id.trim().is_empty() || manifest.name.trim().is_empty() {
+        return Err("项目配置缺少项目 ID 或名称".to_string());
+    }
+    Ok(manifest)
+}
+
+fn record_from_project_dir(
+    project_dir: &Path,
+    previous: Option<&ProjectRecord>,
+) -> Result<ProjectRecord, String> {
+    let canonical =
+        fs::canonicalize(project_dir).map_err(|error| format!("无法访问项目文件夹：{error}"))?;
+    let manifest = read_project_manifest(&canonical)?;
+    let backup_path = if manifest.backup_directory.trim().is_empty() {
+        canonical.join("backups").to_string_lossy().to_string()
+    } else {
+        manifest.backup_directory.clone()
+    };
+    Ok(ProjectRecord {
+        id: manifest.id,
+        name: manifest.name,
+        path: canonical.to_string_lossy().to_string(),
+        backup_path,
+        created_at: manifest.created_at,
+        last_opened_at: previous
+            .map(|record| record.last_opened_at.clone())
+            .unwrap_or_else(utc_timestamp),
+    })
+}
+
+fn resolve_current_project(app_data_dir: &Path) -> (ProjectRegistry, Option<ProjectRecord>) {
+    let mut registry = load_project_registry(app_data_dir);
+    let current = registry.current_project_id.as_ref().and_then(|current_id| {
+        registry
+            .recent
+            .iter()
+            .find(|record| &record.id == current_id)
+            .and_then(|record| record_from_project_dir(Path::new(&record.path), Some(record)).ok())
+    });
+    if let Some(current_record) = current.as_ref() {
+        if let Some(existing) = registry
+            .recent
+            .iter_mut()
+            .find(|record| record.id == current_record.id)
+        {
+            *existing = current_record.clone();
+        }
+    } else {
+        registry.current_project_id = None;
+    }
+    (registry, current)
+}
+
+fn remember_current_project(
+    app_data_dir: &Path,
+    mut record: ProjectRecord,
+) -> Result<ProjectRecord, String> {
+    record.last_opened_at = utc_timestamp();
+    let mut registry = load_project_registry(app_data_dir);
+    registry
+        .recent
+        .retain(|item| item.id != record.id && item.path != record.path);
+    registry.recent.insert(0, record.clone());
+    registry.recent.truncate(20);
+    registry.current_project_id = Some(record.id.clone());
+    save_project_registry(app_data_dir, &registry)?;
+    Ok(record)
+}
+
+fn legacy_database_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("leeroboer.db")
+}
+
+fn legacy_data_available(app_data_dir: &Path) -> bool {
+    fs::metadata(legacy_database_path(app_data_dir))
+        .map(|metadata| metadata.len() > 0)
+        .unwrap_or(false)
+}
+
+fn legacy_backup_directory(app_data_dir: &Path) -> PathBuf {
+    let configured = fs::read_to_string(app_data_dir.join("backup-settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get("backup_directory")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+        });
+    configured.unwrap_or_else(|| app_data_dir.join("backups"))
+}
+
+fn copy_directory_files(source: &Path, destination: &Path) -> Result<usize, String> {
+    if !source.is_dir() {
+        return Ok(0);
+    }
+    fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    let mut copied = 0;
+    for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let source_path = entry.path();
+        if !source_path.is_file() {
+            continue;
+        }
+        let destination_path = destination.join(entry.file_name());
+        if destination_path.exists() {
+            continue;
+        }
+        fs::copy(&source_path, &destination_path)
+            .map_err(|error| format!("复制 {} 失败：{error}", source_path.display()))?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+fn write_project_backup_settings(project_dir: &Path, backup_dir: &Path) -> Result<(), String> {
+    let settings_path = project_dir
+        .join(PROJECT_MANIFEST_DIR)
+        .join("backup-settings.json");
+    let mut settings = fs::read_to_string(&settings_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    settings.insert(
+        "backup_directory".to_string(),
+        serde_json::Value::String(backup_dir.to_string_lossy().to_string()),
+    );
+    write_json_file(&settings_path, &settings)
+}
+
 /// Append a line to the desktop log, rotating it once it grows past 1 MB.
 fn log_line(log_dir: &Path, message: &str) {
     let _ = fs::create_dir_all(log_dir);
     let path = log_dir.join("desktop.log");
-    if fs::metadata(&path).map(|meta| meta.len() > MAX_LOG_BYTES).unwrap_or(false) {
+    if fs::metadata(&path)
+        .map(|meta| meta.len() > MAX_LOG_BYTES)
+        .unwrap_or(false)
+    {
         let _ = fs::rename(&path, log_dir.join("desktop.log.1"));
     }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
@@ -111,7 +353,9 @@ fn http_request(
 ) -> Option<String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(800)).ok()?;
-    stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .ok()?;
     stream.set_read_timeout(Some(read_timeout)).ok()?;
     let mut request = format!(
         "{method} {path} HTTP/1.1\r\nHost: {DESKTOP_HOST}:{port}\r\nContent-Length: 0\r\nConnection: close\r\n"
@@ -177,12 +421,18 @@ fn force_stop_stale_backends() {}
 /// in a small range is used.
 fn prepare_port(log_dir: &Path, previous_token: Option<&str>) -> u16 {
     if !port_is_free(PREFERRED_PORT) && is_leeroboer_backend(PREFERRED_PORT) {
-        log_line(log_dir, "found a leftover backend on the preferred port; asking it to stop");
+        log_line(
+            log_dir,
+            "found a leftover backend on the preferred port; asking it to stop",
+        );
         if let Some(token) = previous_token {
             request_shutdown(PREFERRED_PORT, token);
         }
         if !wait_for_port_free(PREFERRED_PORT, Duration::from_secs(5)) {
-            log_line(log_dir, "leftover backend ignored the stop request; terminating it");
+            log_line(
+                log_dir,
+                "leftover backend ignored the stop request; terminating it",
+            );
             force_stop_stale_backends();
             wait_for_port_free(PREFERRED_PORT, Duration::from_secs(3));
         }
@@ -194,7 +444,9 @@ fn prepare_port(log_dir: &Path, previous_token: Option<&str>) -> u16 {
         if port_is_free(port) {
             log_line(
                 log_dir,
-                &format!("port {PREFERRED_PORT} is in use by another program; using {port} instead"),
+                &format!(
+                    "port {PREFERRED_PORT} is in use by another program; using {port} instead"
+                ),
             );
             return port;
         }
@@ -222,7 +474,9 @@ fn claim_instance() -> InstanceClaim {
             let confirmed = TcpStream::connect_timeout(&address, Duration::from_millis(800))
                 .ok()
                 .and_then(|mut stream| {
-                    stream.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
+                    stream
+                        .set_read_timeout(Some(Duration::from_millis(800)))
+                        .ok()?;
                     let mut buffer = [0u8; 64];
                     let count = stream.read(&mut buffer).ok()?;
                     Some(&buffer[..count] == INSTANCE_MARKER)
@@ -260,12 +514,23 @@ fn open_directory(directory: &Path) -> Result<(), String> {
 fn spawn_backend(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<DesktopState>();
     let port = state.port.load(Ordering::SeqCst);
+    let database_path = state
+        .database_path
+        .as_ref()
+        .ok_or_else(|| "尚未选择桌面项目".to_string())?;
+    let backup_dir = state
+        .backup_dir
+        .as_ref()
+        .ok_or_else(|| "尚未设置项目备份位置".to_string())?;
     let command = app
         .shell()
-        .sidecar("lee-backend-v020")
+        .sidecar("lee-backend-v021")
         .map_err(|error| error.to_string())?
-        .env("LEE_DATABASE_PATH", state.data_dir.join("leeroboer.db").to_string_lossy().to_string())
-        .env("LEE_BACKUP_DIR", state.backup_dir.to_string_lossy().to_string())
+        .env(
+            "LEE_DATABASE_PATH",
+            database_path.to_string_lossy().to_string(),
+        )
+        .env("LEE_BACKUP_DIR", backup_dir.to_string_lossy().to_string())
         .env("LEE_LOG_DIR", state.log_dir.to_string_lossy().to_string())
         .env("LEE_SHUTDOWN_TOKEN", state.token.clone())
         .env("LEE_DESKTOP_MODE", "1")
@@ -290,7 +555,10 @@ fn spawn_backend(app: &AppHandle) -> Result<(), String> {
                 CommandEvent::Terminated(payload) => {
                     log_line(
                         &log_dir,
-                        &format!("backend terminated (code {:?}, signal {:?})", payload.code, payload.signal),
+                        &format!(
+                            "backend terminated (code {:?}, signal {:?})",
+                            payload.code, payload.signal
+                        ),
                     );
                     handle_backend_down(&handle);
                     break;
@@ -327,11 +595,17 @@ fn handle_backend_down(app: &AppHandle) {
         }
     };
     let Some(attempt) = attempt else {
-        log_line(&state.log_dir, "backend keeps crashing; automatic restart disabled");
+        log_line(
+            &state.log_dir,
+            "backend keeps crashing; automatic restart disabled",
+        );
         let _ = app.emit(STATUS_EVENT, format!("failed|{port}"));
         return;
     };
-    log_line(&state.log_dir, &format!("restarting backend (attempt {attempt} in the last minute)"));
+    log_line(
+        &state.log_dir,
+        &format!("restarting backend (attempt {attempt} in the last minute)"),
+    );
     let _ = app.emit(STATUS_EVENT, format!("down|{port}"));
 
     let handle = app.clone();
@@ -362,7 +636,12 @@ fn stop_backend(app: &AppHandle) {
     let Some(state) = app.try_state::<DesktopState>() else {
         return;
     };
-    if state.shutting_down.swap(true, Ordering::SeqCst) {
+    let has_child = state
+        .child
+        .lock()
+        .map(|child| child.is_some())
+        .unwrap_or(false);
+    if !has_child || state.shutting_down.swap(true, Ordering::SeqCst) {
         return;
     }
     let port = state.port.load(Ordering::SeqCst);
@@ -375,7 +654,10 @@ fn stop_backend(app: &AppHandle) {
         }
     }
     if !stopped {
-        log_line(&state.log_dir, "backend did not stop in time; terminating it");
+        log_line(
+            &state.log_dir,
+            "backend did not stop in time; terminating it",
+        );
         force_stop_stale_backends();
     }
 }
@@ -410,17 +692,24 @@ fn open_backup_directory(app: tauri::AppHandle, directory: Option<String>) -> Re
     let directory = match directory.filter(|value| !value.trim().is_empty()) {
         Some(value) => PathBuf::from(value),
         None => app
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?
-            .join("backups"),
+            .try_state::<DesktopState>()
+            .and_then(|state| state.backup_dir.clone())
+            .unwrap_or(
+                app.path()
+                    .app_data_dir()
+                    .map_err(|error| error.to_string())?
+                    .join("backups"),
+            ),
     };
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     open_directory(&directory)
 }
 
 #[tauri::command]
-fn choose_backup_save_path(app: tauri::AppHandle, file_name: String) -> Result<Option<String>, String> {
+fn choose_backup_save_path(
+    app: tauri::AppHandle,
+    file_name: String,
+) -> Result<Option<String>, String> {
     Ok(app
         .dialog()
         .file()
@@ -446,10 +735,230 @@ fn reveal_file(path: String) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     #[cfg(target_os = "linux")]
     Command::new("xdg-open")
-        .arg(PathBuf::from(&path).parent().map(PathBuf::from).unwrap_or_default())
+        .arg(
+            PathBuf::from(&path)
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+        )
         .spawn()
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn get_desktop_project_state(app: AppHandle) -> Result<DesktopProjectState, String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let (registry, current) = resolve_current_project(&state.app_data_dir);
+    let recent = registry
+        .recent
+        .into_iter()
+        .map(|project| RecentProjectItem {
+            available: read_project_manifest(Path::new(&project.path)).is_ok(),
+            project,
+        })
+        .collect::<Vec<_>>();
+    Ok(DesktopProjectState {
+        needs_setup: current.is_none(),
+        legacy_available: legacy_data_available(&state.app_data_dir),
+        legacy_database_path: legacy_database_path(&state.app_data_dir)
+            .to_string_lossy()
+            .to_string(),
+        current,
+        recent,
+    })
+}
+
+#[tauri::command]
+fn choose_project_directory(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(app
+        .dialog()
+        .file()
+        .set_title("选择项目文件夹")
+        .blocking_pick_folder()
+        .map(|path| path.to_string()))
+}
+
+#[tauri::command]
+fn create_desktop_project(
+    app: AppHandle,
+    name: String,
+    project_path: String,
+    backup_path: String,
+    migrate_legacy: bool,
+) -> Result<ProjectRecord, String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err("项目名称需要填写，且不能超过 100 个字符".to_string());
+    }
+    let project_dir = PathBuf::from(project_path.trim());
+    let backup_dir = PathBuf::from(backup_path.trim());
+    if !project_dir.is_absolute() || !backup_dir.is_absolute() {
+        return Err("项目位置和备份位置必须是绝对路径".to_string());
+    }
+    fs::create_dir_all(&project_dir).map_err(|error| format!("无法创建项目文件夹：{error}"))?;
+    let project_dir = fs::canonicalize(&project_dir).map_err(|error| error.to_string())?;
+    if project_manifest_path(&project_dir).exists() {
+        return Err("这个文件夹已经是 leeroboer 项目，请使用“打开项目”".to_string());
+    }
+    let metadata_dir = project_dir.join(PROJECT_MANIFEST_DIR);
+    fs::create_dir_all(&metadata_dir).map_err(|error| format!("无法创建项目配置目录：{error}"))?;
+    fs::create_dir_all(&backup_dir).map_err(|error| format!("无法创建备份文件夹：{error}"))?;
+    let backup_dir = fs::canonicalize(&backup_dir).map_err(|error| error.to_string())?;
+    if backup_dir == metadata_dir {
+        return Err("备份位置不能使用项目配置目录 .leeroboer".to_string());
+    }
+
+    let created_at = utc_timestamp();
+    let id = format!("workspace_{}", &random_token()[..20]);
+    if migrate_legacy {
+        let legacy_database = legacy_database_path(&state.app_data_dir);
+        if !legacy_database.exists() {
+            return Err("没有找到可迁移的旧版数据库".to_string());
+        }
+        let destination_database = project_database_path(&project_dir);
+        fs::copy(&legacy_database, &destination_database)
+            .map_err(|error| format!("复制旧版数据库失败：{error}"))?;
+        for config_name in ["remote-sync.json", "backup-settings.json"] {
+            let source = state.app_data_dir.join(config_name);
+            let destination = metadata_dir.join(config_name);
+            if source.is_file() && !destination.exists() {
+                fs::copy(source, destination).map_err(|error| error.to_string())?;
+            }
+        }
+        copy_directory_files(&legacy_backup_directory(&state.app_data_dir), &backup_dir)?;
+    }
+    write_project_backup_settings(&project_dir, &backup_dir)?;
+    let manifest = ProjectManifest {
+        schema_version: PROJECT_SCHEMA_VERSION,
+        id: id.clone(),
+        name: name.to_string(),
+        created_at: created_at.clone(),
+        backup_directory: backup_dir.to_string_lossy().to_string(),
+    };
+    write_json_file(&project_manifest_path(&project_dir), &manifest)?;
+    let record = ProjectRecord {
+        id,
+        name: name.to_string(),
+        path: project_dir.to_string_lossy().to_string(),
+        backup_path: backup_dir.to_string_lossy().to_string(),
+        created_at,
+        last_opened_at: utc_timestamp(),
+    };
+    remember_current_project(&state.app_data_dir, record)
+}
+
+#[tauri::command]
+fn open_desktop_project(app: AppHandle, project_path: String) -> Result<ProjectRecord, String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let record = record_from_project_dir(Path::new(project_path.trim()), None)?;
+    fs::create_dir_all(&record.backup_path)
+        .map_err(|error| format!("无法访问备份位置：{error}"))?;
+    remember_current_project(&state.app_data_dir, record)
+}
+
+#[tauri::command]
+fn update_current_desktop_project(
+    app: AppHandle,
+    name: String,
+    backup_path: String,
+) -> Result<ProjectRecord, String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let (registry, current) = resolve_current_project(&state.app_data_dir);
+    let mut record = current.ok_or_else(|| "当前没有打开项目".to_string())?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err("项目名称需要填写，且不能超过 100 个字符".to_string());
+    }
+    let backup_dir = PathBuf::from(backup_path.trim());
+    if !backup_dir.is_absolute() {
+        return Err("备份位置必须是绝对路径".to_string());
+    }
+    fs::create_dir_all(&backup_dir).map_err(|error| format!("无法创建备份文件夹：{error}"))?;
+    let backup_dir = fs::canonicalize(&backup_dir).map_err(|error| error.to_string())?;
+    let project_dir = PathBuf::from(&record.path);
+    let mut manifest = read_project_manifest(&project_dir)?;
+    manifest.name = name.to_string();
+    manifest.backup_directory = backup_dir.to_string_lossy().to_string();
+    write_json_file(&project_manifest_path(&project_dir), &manifest)?;
+    write_project_backup_settings(&project_dir, &backup_dir)?;
+    record.name = name.to_string();
+    record.backup_path = backup_dir.to_string_lossy().to_string();
+    let mut updated_registry = registry;
+    if let Some(existing) = updated_registry
+        .recent
+        .iter_mut()
+        .find(|item| item.id == record.id)
+    {
+        *existing = record.clone();
+    }
+    save_project_registry(&state.app_data_dir, &updated_registry)?;
+    Ok(record)
+}
+
+#[tauri::command]
+fn close_current_desktop_project(app: AppHandle) -> Result<(), String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let mut registry = load_project_registry(&state.app_data_dir);
+    registry.current_project_id = None;
+    save_project_registry(&state.app_data_dir, &registry)
+}
+
+#[tauri::command]
+fn restart_application(app: AppHandle) {
+    app.request_restart();
+}
+
+#[tauri::command]
+fn exit_application(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn set_window_title(app: AppHandle, title: String) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    window.set_title(&title).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn minimize_window(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    window.minimize().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn toggle_maximize_window(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    if window.is_maximized().map_err(|error| error.to_string())? {
+        window.unmaximize().map_err(|error| error.to_string())
+    } else {
+        window.maximize().map_err(|error| error.to_string())
+    }
+}
+
+#[tauri::command]
+fn close_window(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    window.close().map_err(|error| error.to_string())
 }
 
 fn main() {
@@ -462,19 +971,44 @@ fn main() {
             choose_backup_save_path,
             reveal_file,
             get_backend_port,
-            open_log_directory
+            open_log_directory,
+            get_desktop_project_state,
+            choose_project_directory,
+            create_desktop_project,
+            open_desktop_project,
+            update_current_desktop_project,
+            close_current_desktop_project,
+            restart_application,
+            exit_application,
+            set_window_title,
+            minimize_window,
+            toggle_maximize_window,
+            close_window
         ])
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            fs::create_dir_all(&data_dir)?;
-            let backup_dir = data_dir.join("backups");
-            fs::create_dir_all(&backup_dir)?;
-            let log_dir = data_dir.join("logs");
+            let app_data_dir = app.path().app_data_dir()?;
+            fs::create_dir_all(&app_data_dir)?;
+            let log_dir = app_data_dir.join("logs");
             fs::create_dir_all(&log_dir)?;
+
+            let (registry, current_project) = resolve_current_project(&app_data_dir);
+            save_project_registry(&app_data_dir, &registry).map_err(std::io::Error::other)?;
+            let database_path = current_project
+                .as_ref()
+                .map(|project| project_database_path(Path::new(&project.path)));
+            let backup_dir = current_project
+                .as_ref()
+                .map(|project| PathBuf::from(&project.backup_path));
+            if let Some(directory) = backup_dir.as_ref() {
+                fs::create_dir_all(directory)?;
+            }
 
             let instance_lock = match claim_instance() {
                 InstanceClaim::AlreadyRunning => {
-                    log_line(&log_dir, "another leeroboer instance is already running; exiting");
+                    log_line(
+                        &log_dir,
+                        "another leeroboer instance is already running; exiting",
+                    );
                     for (_, window) in app.webview_windows() {
                         let _ = window.hide();
                     }
@@ -488,13 +1022,16 @@ fn main() {
                 }
                 InstanceClaim::Owned(listener) => Some(listener),
                 InstanceClaim::Unavailable => {
-                    log_line(&log_dir, "instance lock port is unavailable; continuing without it");
+                    log_line(
+                        &log_dir,
+                        "instance lock port is unavailable; continuing without it",
+                    );
                     None
                 }
             };
 
             // The token lets a later launch stop a backend that outlived this one.
-            let token_path = data_dir.join("backend.token");
+            let token_path = app_data_dir.join("backend.token");
             let previous_token = fs::read_to_string(&token_path)
                 .ok()
                 .map(|text| text.trim().to_string())
@@ -509,16 +1046,27 @@ fn main() {
                 token,
                 shutting_down: AtomicBool::new(false),
                 restarts: Mutex::new(Vec::new()),
-                data_dir,
+                app_data_dir,
+                database_path,
                 backup_dir,
                 log_dir: log_dir.clone(),
                 _instance_lock: instance_lock,
             });
 
-            log_line(&log_dir, &format!("starting backend on port {port}"));
-            if let Err(error) = spawn_backend(app.handle()) {
-                log_line(&log_dir, &format!("backend failed to start: {error}"));
-                handle_backend_down(app.handle());
+            if let Some(project) = current_project {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_title(&format!("leeroboer — {}", project.name));
+                }
+                log_line(
+                    &log_dir,
+                    &format!("starting backend for project {} on port {port}", project.id),
+                );
+                if let Err(error) = spawn_backend(app.handle()) {
+                    log_line(&log_dir, &format!("backend failed to start: {error}"));
+                    handle_backend_down(app.handle());
+                }
+            } else {
+                log_line(&log_dir, "waiting for a desktop project to be selected");
             }
             Ok(())
         })
