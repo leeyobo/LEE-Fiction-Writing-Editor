@@ -18,6 +18,9 @@ test("node icons stay centered and selection outlines follow the shape at differ
   const root = path.resolve(__dirname, "../..");
   const source = fs.readFileSync(path.join(root, "frontend/app.js"), "utf8");
   const styles = fs.readFileSync(path.join(root, "frontend/styles.css"), "utf8");
+  const html = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8");
+  const palette = html.match(/<div class="flow-palette"[\s\S]*?<\/div>/)?.[0];
+  assert.ok(palette);
   const button = source.match(/<button class="node-menu-button"[^>]*>[\s\S]*?<\/button>/)?.[0];
   assert.ok(button);
   const shapes = ["rectangle", "rounded", "diamond", "circle", "ellipse", "parallelogram", "hexagon", "document", "cylinder"];
@@ -29,13 +32,40 @@ test("node icons stay centered and selection outlines follow the shape at differ
   const fixture = path.join(temporary, "appearance.html");
   fs.writeFileSync(fixture, `<!doctype html><meta charset="utf-8"><style>${styles}
     body { overflow: auto; } .test-scene { position: relative; width: 960px; height: 800px; }
-  </style><div class="test-scene">${nodes}</div><pre id="result"></pre><script>
+    .flow-palette { justify-content: flex-start; padding: 18px; }
+  </style>${palette}<div class="test-scene">${nodes}</div><pre id="result"></pre><script>
     const errors = [];
     let checks = 0;
     let outlineChecks = 0;
+    let previewChecks = 0;
     for (const scale of [1, 1.25, 1.5, 2]) {
       document.documentElement.style.zoom = scale;
       document.body.style.fontSize = (12 * scale) + "px";
+      const template = document.querySelector('.node-template[data-shape="hexagon"]');
+      const preview = template.querySelector("svg.shape-preview.hexagon");
+      const polygon = preview?.querySelector("polygon");
+      if (!polygon) errors.push("hexagon preview is missing its closed vector outline");
+      else {
+        const points = [...polygon.points];
+        const style = getComputedStyle(polygon);
+        const stroke = parseFloat(style.strokeWidth);
+        const viewBox = preview.viewBox.baseVal;
+        if (points.length !== 6) errors.push("hexagon preview must have six vertices");
+        if (style.stroke !== "rgb(37, 99, 235)" || stroke <= 0) errors.push("hexagon preview is missing the blue stroke");
+        if (getComputedStyle(preview).clipPath !== "none") errors.push("hexagon preview stroke is clipped");
+        for (let index = 0; index < points.length; index++) {
+          const point = points[index];
+          const next = points[(index + 1) % points.length];
+          if (!polygon.isPointInStroke(new DOMPoint((point.x + next.x) / 2, (point.y + next.y) / 2))) errors.push("hexagon preview side " + index + " is missing its stroke");
+          if (point.x - stroke / 2 < viewBox.x || point.x + stroke / 2 > viewBox.x + viewBox.width || point.y - stroke / 2 < viewBox.y || point.y + stroke / 2 > viewBox.y + viewBox.height) errors.push("hexagon preview stroke exceeds the viewport");
+        }
+        const bounds = preview.getBoundingClientRect();
+        const label = template.querySelector("span").getBoundingClientRect();
+        const button = template.getBoundingClientRect();
+        if (bounds.bottom > label.top + .1 || bounds.top < button.top || bounds.bottom > button.bottom) errors.push("hexagon preview overlaps its label or button boundary");
+        if (preview.getAttribute("aria-hidden") !== "true" || preview.getAttribute("focusable") !== "false") errors.push("decorative hexagon preview changes keyboard behavior");
+      }
+      previewChecks++;
       for (const node of document.querySelectorAll(".story-node")) {
         const button = node.querySelector(".node-menu-button");
         const svg = button.querySelector("svg");
@@ -94,10 +124,10 @@ test("node icons stay centered and selection outlines follow the shape at differ
     }
     document.documentElement.style.zoom = 1;
     document.body.style.fontSize = "16px";
-    document.getElementById("result").textContent = JSON.stringify({ checks, outlineChecks, errors });
+    document.getElementById("result").textContent = JSON.stringify({ checks, outlineChecks, previewChecks, errors });
   </script>`);
   const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-    `--user-data-dir=${path.join(temporary, "profile")}`, "--window-size=1100,900", "--dump-dom"];
+    `--user-data-dir=${path.join(temporary, "profile")}`, "--window-size=1100,1000", "--dump-dom"];
   if (process.env.LEE_VISUAL_OUTPUT) {
     const screenshot = path.resolve(process.env.LEE_VISUAL_OUTPUT);
     fs.mkdirSync(path.dirname(screenshot), { recursive: true });
@@ -112,5 +142,6 @@ test("node icons stay centered and selection outlines follow the shape at differ
   const measurements = JSON.parse(output);
   assert.equal(measurements.checks, 36);
   assert.equal(measurements.outlineChecks, 72);
+  assert.equal(measurements.previewChecks, 4);
   assert.deepEqual(measurements.errors, []);
 });

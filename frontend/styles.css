@@ -448,7 +448,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .shape-preview.circle { width: 20px; height: 20px; border-radius: 50%; }
 .shape-preview.ellipse { border-radius: 50%; }
 .shape-preview.parallelogram { transform: skew(-18deg); }
-.shape-preview.hexagon { height: 26px; clip-path: polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); }
+.shape-preview.hexagon { height: 22px; border: 0; background: none; fill: #eff6ff; stroke: #2563eb; stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
 .shape-preview.document { border-radius: 2px 2px 45% 8px; }
 .shape-preview.cylinder { border-radius: 50% / 25%; }
 .arrow-preview { font-size: 24px; line-height: 18px; }
