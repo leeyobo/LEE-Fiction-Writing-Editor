@@ -12,6 +12,14 @@
 			"isBackground": false,
 			"problemMatcher": [],
 			"group": "build"
+		},
+		{
+			"label": "Verify desktop UI",
+			"type": "shell",
+			"command": "$env:LEE_VISUAL_OUTPUT = Join-Path $PWD 'build\\shape-outline-appearance.png'; node --test scripts/tests/*.test.cjs frontend/tests/*.test.js; $result = $LASTEXITCODE; Remove-Item Env:LEE_VISUAL_OUTPUT -ErrorAction SilentlyContinue; if ($result -ne 0) { throw 'Desktop UI verification failed' }",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
 		}
 	]
 }

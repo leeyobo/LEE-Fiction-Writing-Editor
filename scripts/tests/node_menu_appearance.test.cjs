@@ -11,7 +11,7 @@ const browser = process.env.LEE_BROWSER_EXECUTABLE || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
 ].find(filename => fs.existsSync(filename));
 
-test("vector menu dots remain centered on all shapes and at different display scales", {
+test("node icons stay centered and selection outlines follow the shape at different display scales", {
   skip: !browser && "set LEE_BROWSER_EXECUTABLE to enable the browser appearance check",
   timeout: 30000,
 }, t => {
@@ -32,6 +32,7 @@ test("vector menu dots remain centered on all shapes and at different display sc
   </style><div class="test-scene">${nodes}</div><pre id="result"></pre><script>
     const errors = [];
     let checks = 0;
+    let outlineChecks = 0;
     for (const scale of [1, 1.25, 1.5, 2]) {
       document.documentElement.style.zoom = scale;
       document.body.style.fontSize = (12 * scale) + "px";
@@ -54,10 +55,46 @@ test("vector menu dots remain centered on all shapes and at different display sc
         if (centerX < innerWidth && centerY < innerHeight && document.elementFromPoint(centerX, centerY) !== button) errors.push(label + ": button center is not clickable");
         checks++;
       }
+      const parallelogram = document.querySelector(".shape-parallelogram");
+      for (const color of ["blue", "violet", "green", "amber", "rose", "slate"]) {
+        parallelogram.dataset.color = color;
+        for (const height of [82, 126, 190]) {
+          parallelogram.style.height = height + "px";
+          parallelogram.classList.remove("selected");
+          const before = parallelogram.getBoundingClientRect();
+          const shapeBefore = getComputedStyle(parallelogram, "::before");
+          const transformBefore = shapeBefore.transform;
+          const radiusBefore = shapeBefore.borderRadius;
+          if (shapeBefore.outlineStyle !== "none" && parseFloat(shapeBefore.outlineWidth) > 0) errors.push("unselected parallelogram has selection outline");
+          parallelogram.classList.add("selected");
+          const bounds = parallelogram.getBoundingClientRect();
+          const outer = getComputedStyle(parallelogram);
+          const shape = getComputedStyle(parallelogram, "::before");
+          const label = "parallelogram " + color + " height " + height + " scale " + scale;
+          if (outer.outlineWidth !== "0px" || outer.boxShadow !== "none") errors.push(label + ": rectangular selection outline remains");
+          // Chromium snaps outline widths to device pixels at fractional zoom levels.
+          if (Math.abs(parseFloat(shape.outlineWidth) - 3) > 1 / scale || shape.outlineStyle !== "solid") errors.push(label + ": missing shape selection outline (" + shape.outlineWidth + " " + shape.outlineStyle + ")");
+          if (shape.borderTopColor !== outer.getPropertyValue("--node-color").trim()) {
+            const probe = document.createElement("span");
+            probe.style.color = outer.getPropertyValue("--node-color");
+            parallelogram.append(probe);
+            if (shape.borderTopColor !== getComputedStyle(probe).color) errors.push(label + ": border does not follow node color");
+            probe.remove();
+          }
+          const transform = new DOMMatrix(shape.transform);
+          if (shape.transform !== transformBefore || Math.abs(transform.c - Math.tan(-12 * Math.PI / 180)) > .00001) errors.push(label + ": outline no longer shares the shape skew");
+          if (shape.borderRadius !== radiusBefore) errors.push(label + ": selection changes corner geometry");
+          if (["x", "y", "width", "height"].some(key => Math.abs(before[key] - bounds[key]) > .01)) errors.push(label + ": selection changes layout and connection anchors");
+          if (outer.overflow !== "visible" || outer.pointerEvents !== "auto") errors.push(label + ": menu or connection handles may be clipped or unclickable");
+          outlineChecks++;
+        }
+      }
+      parallelogram.style.removeProperty("height");
+      delete parallelogram.dataset.color;
     }
     document.documentElement.style.zoom = 1;
     document.body.style.fontSize = "16px";
-    document.getElementById("result").textContent = JSON.stringify({ checks, errors });
+    document.getElementById("result").textContent = JSON.stringify({ checks, outlineChecks, errors });
   </script>`);
   const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
     `--user-data-dir=${path.join(temporary, "profile")}`, "--window-size=1100,900", "--dump-dom"];
@@ -74,5 +111,6 @@ test("vector menu dots remain centered on all shapes and at different display sc
   assert.ok(output, "the browser must report geometry measurements");
   const measurements = JSON.parse(output);
   assert.equal(measurements.checks, 36);
+  assert.equal(measurements.outlineChecks, 72);
   assert.deepEqual(measurements.errors, []);
 });

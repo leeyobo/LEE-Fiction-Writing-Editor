@@ -515,6 +515,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .story-node.shape-parallelogram, .story-node.shape-hexagon { isolation: isolate; border: 0; background: transparent; box-shadow: none; }
 .story-node.shape-parallelogram::before, .story-node.shape-hexagon::before { content: ""; position: absolute; inset: 0; z-index: 0; border: 1px solid color-mix(in srgb, var(--node-color) 60%, white); background: color-mix(in srgb, var(--node-color) 9%, white); box-shadow: 0 8px 26px rgba(37,99,235,.10); }
 .story-node.shape-parallelogram::before { transform: skew(-12deg); border-radius: 6px; }
+.story-node.shape-parallelogram.selected { outline: 0; }
+.story-node.shape-parallelogram.selected::before { border-color: var(--node-color); outline: 3px solid color-mix(in srgb, var(--node-color) 28%, transparent); }
 .story-node.shape-hexagon { width: 168px; height: 146px; min-height: 146px; display: grid; place-items: center; padding: 22px 30px; text-align: center; }
 .story-node.shape-hexagon::before { border: 0; clip-path: polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); background: color-mix(in srgb, var(--node-color) 62%, white); }
 .story-node.shape-hexagon::after { content: ""; position: absolute; inset: 1.5px; z-index: 0; clip-path: polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); background: color-mix(in srgb, var(--node-color) 9%, white); }
