@@ -630,9 +630,13 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .workspace-modal form, .workspace-settings-modal form { padding: 30px; }
 .workspace-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 10px; }
 .workspace-recent-list { display: grid; gap: 8px; max-height: 250px; overflow: auto; }
-.workspace-recent-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 13px 15px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: #f8fbff; text-align: left; cursor: pointer; }
-.workspace-recent-item:hover:not(:disabled) { border-color: #a9c5ef; background: #eef5ff; }
-.workspace-recent-item:disabled { opacity: .56; cursor: not-allowed; }
+.workspace-recent-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: stretch; gap: 8px; width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: #f8fbff; }
+.workspace-recent-item:hover { border-color: #a9c5ef; background: #eef5ff; }
+.workspace-recent-open { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 14px; padding: 8px 10px; border: 0; border-radius: 8px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.workspace-recent-open:disabled { opacity: .56; cursor: not-allowed; }
+.workspace-recent-remove { align-self: center; min-width: 56px; padding: 8px 10px; border: 1px solid #f0c4ca; border-radius: 8px; color: #c23f50; background: #fff8f9; cursor: pointer; font-size: 12px; }
+.workspace-recent-remove:hover:not(:disabled) { border-color: #dc8793; background: #fff0f2; }
+.workspace-recent-remove:disabled { opacity: .42; cursor: not-allowed; }
 .workspace-recent-copy { min-width: 0; display: grid; gap: 4px; }
 .workspace-recent-copy strong, .workspace-recent-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-recent-copy small { color: var(--muted); font-size: 11px; font-weight: 400; }
@@ -1017,6 +1021,8 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .file-menu-panel button { color: #dbeafe; }
 .night-mode .file-menu-panel button:hover:not(:disabled) { color: #bfdbfe; background: #263d5e; }
 .night-mode .workspace-recent-item, .night-mode .workspace-empty { color: #dbeafe; border-color: #3b506f; background: #1e2a3e; }
+.night-mode .workspace-recent-remove { color: #f2a8b3; border-color: #70404b; background: #321f2a; }
+.night-mode .workspace-recent-remove:hover:not(:disabled) { border-color: #975261; background: #472633; }
 .night-mode .chapter-item:hover { background: #202d42; }
 .night-mode .chapter-item.active { color: #e8f1ff; background: #2a3c59; box-shadow: inset 3px 0 0 #60a5fa; }
 .night-mode .chapter-link-volume-heading { color: #a9bad1; }

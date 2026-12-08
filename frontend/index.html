@@ -518,6 +518,16 @@
       </form>
     </dialog>
 
+    <dialog id="removeRecentWorkspaceDialog" class="modal confirm-modal" aria-labelledby="removeRecentWorkspaceTitle">
+      <form method="dialog">
+        <div class="modal-heading"><div><p class="eyebrow danger-eyebrow">REMOVE RECENT PROJECT</p><h2 id="removeRecentWorkspaceTitle" data-i18n="workspace.removeRecentTitle">从最近项目中删除？</h2></div><button value="cancel" type="submit" aria-label="关闭">×</button></div>
+        <div class="confirm-warning" aria-hidden="true">!</div>
+        <p id="removeRecentWorkspaceName" class="confirm-summary"></p>
+        <p class="modal-copy" data-i18n="workspace.removeRecentHint">只会移除这条最近项目记录，不会删除磁盘中的项目文件、数据库或备份。</p>
+        <div class="modal-actions"><button class="secondary-button" value="cancel" type="submit" data-i18n="common.cancel">取消</button><button id="confirmRemoveRecentWorkspaceButton" class="danger-confirm-button" type="button" data-i18n="workspace.confirmRemoveRecent">确认删除记录</button></div>
+      </form>
+    </dialog>
+
     <dialog id="projectDialog" class="modal project-modal">
       <form method="dialog">
         <div class="modal-heading"><div><p class="eyebrow">LIBRARY</p><h2>我的作品</h2></div><button value="cancel" type="submit">×</button></div>

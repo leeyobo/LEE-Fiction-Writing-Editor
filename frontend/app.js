@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v123-save-status";
+const DESKTOP_ASSET_BUILD = "v124-recent-project-removal";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -87,6 +87,7 @@ const state = {
   backupSyncSelectionDirection: null,
   desktopProjectState: null,
   desktopWorkspace: null,
+  pendingRecentWorkspaceId: null,
 };
 let startupProgressValue = 4;
 let startupFinishTimer = null;
@@ -2580,7 +2581,10 @@ function renderWorkspaceRecentProjects() {
   const list = $("#workspaceRecentList");
   if (list) {
     list.innerHTML = recent.length
-      ? recent.map((project, index) => `<button class="workspace-recent-item" type="button" data-workspace-index="${index}" ${project.available ? "" : "disabled"}><span class="workspace-recent-copy"><strong>${escapeHtml(project.name)}</strong><small>${escapeHtml(project.path)}</small></span><span class="workspace-recent-status">${project.available ? escapeHtml(t("workspace.open", {}, "打开")) : escapeHtml(t("workspace.missing", {}, "位置不可用"))}</span></button>`).join("")
+      ? recent.map((project, index) => {
+        const isCurrent = project.id === state.desktopWorkspace?.id;
+        return `<article class="workspace-recent-item"><button class="workspace-recent-open" type="button" data-workspace-index="${index}" ${project.available ? "" : "disabled"}><span class="workspace-recent-copy"><strong>${escapeHtml(project.name)}</strong><small>${escapeHtml(project.path)}</small></span><span class="workspace-recent-status">${project.available ? escapeHtml(t("workspace.open", {}, "打开")) : escapeHtml(t("workspace.missing", {}, "位置不可用"))}</span></button><button class="workspace-recent-remove" type="button" data-remove-workspace-index="${index}" ${isCurrent ? "disabled" : ""} title="${escapeHtml(isCurrent ? t("workspace.currentCannotRemove", {}, "当前正在使用这个项目，请先切换或关闭项目。") : t("workspace.deleteRecent", {}, "删除"))}">${escapeHtml(t("workspace.deleteRecent", {}, "删除"))}</button></article>`;
+      }).join("")
       : `<p class="workspace-empty">${escapeHtml(t("workspace.noRecent", {}, "还没有最近项目，请创建新项目或打开已有项目。"))}</p>`;
   }
   const menuList = $("#fileRecentProjects");
@@ -2721,6 +2725,37 @@ async function openRecentDesktopWorkspace(index) {
     const record = await desktopInvoke("open_desktop_project", { projectPath: project.path });
     await restartIntoDesktopProject(record);
   } catch (error) { toast(error.message || String(error)); }
+}
+
+function requestRemoveRecentDesktopWorkspace(index) {
+  const project = state.desktopProjectState?.recent?.[index];
+  if (!project) return;
+  if (project.id === state.desktopWorkspace?.id) {
+    toast(t("workspace.currentCannotRemove", {}, "当前正在使用这个项目，请先切换或关闭项目。"));
+    return;
+  }
+  state.pendingRecentWorkspaceId = project.id;
+  $("#removeRecentWorkspaceName").textContent = `“${project.name}”`;
+  $("#removeRecentWorkspaceDialog").showModal();
+}
+
+async function confirmRemoveRecentDesktopWorkspace() {
+  const projectId = state.pendingRecentWorkspaceId;
+  if (!projectId) return;
+  const button = $("#confirmRemoveRecentWorkspaceButton");
+  button.disabled = true;
+  try {
+    await desktopInvoke("remove_recent_desktop_project", { projectId });
+    state.desktopProjectState.recent = (state.desktopProjectState.recent || []).filter(project => project.id !== projectId);
+    state.pendingRecentWorkspaceId = null;
+    $("#removeRecentWorkspaceDialog").close();
+    renderWorkspaceRecentProjects();
+    toast(t("workspace.recentRemoved", {}, "已从最近项目中删除"));
+  } catch (error) {
+    toast(error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function openDesktopWorkspaceSettings() {
@@ -5993,9 +6028,16 @@ function bindEvents() {
   $("#cancelWorkspaceCreate")?.addEventListener("click", () => setWorkspaceCreateMode(false));
   $("#workspaceForm")?.addEventListener("submit", createDesktopWorkspace);
   $("#workspaceRecentList")?.addEventListener("click", event => {
+    const removeButton = event.target.closest("[data-remove-workspace-index]");
+    if (removeButton) {
+      requestRemoveRecentDesktopWorkspace(Number(removeButton.dataset.removeWorkspaceIndex));
+      return;
+    }
     const button = event.target.closest("[data-workspace-index]");
     if (button) openRecentDesktopWorkspace(Number(button.dataset.workspaceIndex));
   });
+  $("#confirmRemoveRecentWorkspaceButton")?.addEventListener("click", confirmRemoveRecentDesktopWorkspace);
+  $("#removeRecentWorkspaceDialog")?.addEventListener("close", () => { state.pendingRecentWorkspaceId = null; });
   $("#workspaceDialogClose")?.addEventListener("click", () => {
     const dialog = $("#workspaceDialog");
     if (dialog.dataset.required !== "true") dialog.close();

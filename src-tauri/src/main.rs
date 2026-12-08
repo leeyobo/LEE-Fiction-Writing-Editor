@@ -524,7 +524,7 @@ fn spawn_backend(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "尚未设置项目备份位置".to_string())?;
     let command = app
         .shell()
-        .sidecar("lee-backend-v021")
+        .sidecar("lee-backend-v022")
         .map_err(|error| error.to_string())?
         .env(
             "LEE_DATABASE_PATH",
@@ -916,6 +916,19 @@ fn close_current_desktop_project(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn remove_recent_desktop_project(app: AppHandle, project_id: String) -> Result<(), String> {
+    let state = app
+        .try_state::<DesktopState>()
+        .ok_or_else(|| "桌面状态尚未初始化".to_string())?;
+    let mut registry = load_project_registry(&state.app_data_dir);
+    if registry.current_project_id.as_deref() == Some(project_id.as_str()) {
+        return Err("当前正在使用这个项目，请先切换或关闭项目".to_string());
+    }
+    registry.recent.retain(|project| project.id != project_id);
+    save_project_registry(&state.app_data_dir, &registry)
+}
+
+#[tauri::command]
 fn restart_application(app: AppHandle) {
     app.request_restart();
 }
@@ -978,6 +991,7 @@ fn main() {
             open_desktop_project,
             update_current_desktop_project,
             close_current_desktop_project,
+            remove_recent_desktop_project,
             restart_application,
             exit_application,
             set_window_title,
