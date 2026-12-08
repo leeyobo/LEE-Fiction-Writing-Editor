@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v128-node-menu-lower-right";
+const DESKTOP_ASSET_BUILD = "v129-node-menu-vector-icon";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -3400,7 +3400,7 @@ function renderMap() {
     const selected = node.id === state.selectedNodeId || state.selectedNodeIds.has(node.id);
     return `<article class="story-node shape-${node.shape} ${selected ? "selected" : ""} ${node.pending ? "node-pending" : ""}" data-node-id="${node.id}" data-color="${node.color}" style="left:${node.x}px;top:${node.y}px" tabindex="0"${node.pending ? ' aria-busy="true"' : ""}>
     ${nodePortMarkup(node.shape)}
-    <button class="node-menu-button" type="button" title="节点操作">•••</button>
+    <button class="node-menu-button" type="button" title="节点操作" aria-label="节点操作"><svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></svg></button>
     ${notes.length ? `<div class="node-notes-popover has-notes ${notes.some(note => note.locked) ? "has-locked" : ""}">${noteCards}</div>` : ""}
     <div class="node-inner"><span class="node-type">${escapeHtml(tr(nodeTypeNames[node.node_type] || "节点"))}</span>
     <strong class="node-label">${escapeHtml(node.label)}</strong>

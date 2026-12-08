@@ -54,7 +54,7 @@ function createHarness() {
   state.project = { nodes: [{ id: "node-1" }, { id: "node-2", chapter_id: "chapter-1" }] };
   bindNodeInteractions();
   const emptyRect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
-  const clickNodeMenu = (nodeId, rect) => {
+  const clickNodeMenu = (nodeId, rect, { nestedIcon = false } = {}) => {
     let detached = false;
     // Selecting a node re-renders the layer: old DOM elements then have zero-sized bounds.
     context.window.onRenderMap = () => { detached = true; };
@@ -68,7 +68,8 @@ function createHarness() {
         return null;
       },
     };
-    layer.listeners.click({ target: button });
+    const target = nestedIcon ? { closest: selector => button.closest(selector) } : button;
+    layer.listeners.click({ target });
     assert.equal(detached, true, "the real node selection must re-render the layer");
   };
   return { state, menu, actions, palette, viewport, clickNodeMenu, show: () => showCanvasContextMenu(350, 250) };
@@ -203,4 +204,31 @@ test("node menus near the canvas boundary account for the actual menu size", () 
   menu.offsetHeight = 280;
   clickNodeMenu("node-2", { left: 1000, top: 650, width: 180, height: 90 });
   assert.deepEqual(menu.style, { left: "782px", top: "412px" });
+});
+
+test("clicks inside the new menu icon retain node selection and menu positioning", () => {
+  const { state, menu, actions, clickNodeMenu } = createHarness();
+  clickNodeMenu("node-2", { left: 450, top: 300, width: 180, height: 90 }, { nestedIcon: true });
+  assert.equal(state.selectedNodeId, "node-2");
+  assert.equal(menu.hidden, false);
+  assert.equal(actions["unlink-chapter"].hidden, false);
+  assert.deepEqual(menu.style, { left: "440px", top: "295px" });
+});
+
+test("the menu button uses symmetric vector dots rather than font-dependent text", () => {
+  const markup = source.match(/<button class="node-menu-button"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(markup);
+  assert.match(markup, /aria-label="节点操作"/);
+  assert.match(markup, /<svg[^>]*viewBox="0 0 18 18"[^>]*aria-hidden="true"/);
+  const dots = [...markup.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g)]
+    .map(match => match.slice(1).map(Number));
+  assert.equal(dots.length, 3);
+  assert.equal(dots[1][0], 9, "middle dot must be horizontally centered");
+  assert.equal(dots[0][0] + dots[2][0], 18, "outer dots must be symmetric");
+  assert.equal(dots[1][0] - dots[0][0], dots[2][0] - dots[1][0], "dots must be evenly spaced");
+  for (const [, y, radius] of dots) {
+    assert.equal(y, 9, "dots must be vertically centered");
+    assert.equal(radius, dots[0][2], "dots must have the same size");
+  }
+  assert.doesNotMatch(markup, /•••/);
 });
