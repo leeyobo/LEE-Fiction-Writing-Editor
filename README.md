@@ -221,6 +221,7 @@ python backend/tests/test_remote_sync.py
 node --check frontend/i18n.js
 node --check frontend/app.js
 node frontend/tests/i18n.test.js
+node --test frontend/tests/canvas-context-menu.test.js
 ```
 
 测试覆盖作品创建、章节保存、多故事地图隔离与旧数据迁移、完整项目包导入导出、故事地图数据包、节点和章节关联、客户端加密、远程版本保留、下载恢复、远程覆盖保护与多设备冲突副本。

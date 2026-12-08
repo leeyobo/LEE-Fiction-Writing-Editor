@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v125-native-window-drag";
+const DESKTOP_ASSET_BUILD = "v126-canvas-context-menu";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -5769,10 +5769,14 @@ function clearCanvasSelection() {
 }
 
 function showCanvasContextMenu(clientX, clientY) {
-  const viewport = $("#mapViewport").getBoundingClientRect();
   const menu = $("#canvasContextMenu");
   const hasNodes = state.selectedNodeIds.size > 0 || Boolean(state.selectedNodeId);
   const hasEdges = state.selectedEdgeIds.size > 0 || Boolean(state.selectedEdgeId);
+  if (!hasNodes && !hasEdges) {
+    menu.hidden = true;
+    return;
+  }
+  const viewport = $("#mapViewport").getBoundingClientRect();
   const singleNode = state.selectedNodeIds.size === 1 && !hasEdges;
   const selectedNode = singleNode ? state.project?.nodes.find(node => state.selectedNodeIds.has(node.id)) : null;
   menu.querySelector('[data-context-action="edit-edge"]').hidden = state.selectedEdgeIds.size !== 1;
