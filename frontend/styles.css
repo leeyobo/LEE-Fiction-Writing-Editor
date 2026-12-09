@@ -1323,6 +1323,12 @@ html[lang="en-US"] .minimap-handle span { font-size: 7.92px; }
 html[lang="en-US"] .minimap-actions button { font-size: 9.68px; }
 /* End English minimap text. */
 
+/* English sidebar action buttons only. */
+html[lang="en-US"] #chapterBatchButton,
+html[lang="en-US"] #addVolumeButton,
+html[lang="en-US"] .chapter-action-button { zoom: .88; }
+/* End English sidebar action buttons. */
+
 /* English writing toolbar only. */
 html[lang="en-US"] .editor-toolbar { zoom: .88; min-width: 0; gap: 8px; overflow-x: auto; }
 html[lang="en-US"] .write-view.split-active .editor-toolbar { width: auto; }
