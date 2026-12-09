@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v129-canvas-wheel-zoom";
+const CACHE = "leeroboer-shell-v132-english-map-toolbar-spacing";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(

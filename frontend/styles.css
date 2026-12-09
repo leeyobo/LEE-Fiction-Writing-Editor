@@ -1313,3 +1313,30 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .chapter-txt-export-items { grid-template-columns: 1fr; }
 }
 
+/* English map toolbar only. */
+html[lang="en-US"] .map-toolbar { container: english-map-toolbar / inline-size; min-height: 76px; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 8px; padding: 8px 16px; }
+html[lang="en-US"] .map-toolbar-heading { display: grid; grid-template-columns: minmax(0,104px) max-content; flex: 0 1 auto; min-width: min-content; gap: 8px; }
+html[lang="en-US"] .map-toolbar-heading > div { min-width: 0; width: 100%; }
+html[lang="en-US"] .map-toolbar-heading .eyebrow { font-size: 8px; }
+html[lang="en-US"] .map-toolbar-heading h2 { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+html[lang="en-US"] .map-mode-toggle { grid-column: 2; flex: 0 0 auto; min-height: 34px; gap: 6px; padding: 6px 7px; font-size: 11px; }
+html[lang="en-US"] .map-mode-toggle-track { flex: 0 0 30px; }
+html[lang="en-US"] .flow-palette { flex: 1 1 0; min-width: 56px; gap: clamp(6px,1cqw,14px); flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: 0; }
+html[lang="en-US"] .flow-palette .palette-hint { display: block; flex: 0 0 62px; margin-right: 0; font-size: 11px; line-height: 1.35; }
+html[lang="en-US"] .flow-palette button { flex: 1 0 auto; min-width: 54px; height: 48px; grid-template-rows: 22px 14px; padding: 4px 6px; font-size: 10px; white-space: nowrap; }
+html[lang="en-US"] .flow-palette .connect-button { min-width: 66px; }
+html[lang="en-US"] .flow-palette .clear-canvas-button { min-width: 48px; }
+@container english-map-toolbar (max-width: 950px) {
+  html[lang="en-US"] .map-toolbar-heading { grid-template-columns: minmax(0,64px) max-content; }
+  html[lang="en-US"] .flow-palette { gap: 6px; }
+  html[lang="en-US"] .flow-palette .palette-hint { flex-basis: 40px; font-size: 10px; }
+  html[lang="en-US"] .flow-palette button { min-width: 44px; height: 42px; grid-template-rows: 22px 12px; padding: 3px 2px; font-size: 9px; }
+  html[lang="en-US"] .flow-palette .connect-button { min-width: 56px; }
+  html[lang="en-US"] .flow-palette .clear-canvas-button { min-width: 40px; }
+}
+@media (max-width: 680px) {
+  html[lang="en-US"] .map-toolbar-heading { grid-template-columns: max-content; }
+  html[lang="en-US"] .map-mode-toggle { grid-column: 1; }
+}
+/* End English map toolbar. */
+
