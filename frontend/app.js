@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v134-hexagon-border-consistency";
+const DESKTOP_ASSET_BUILD = "v135-canvas-wheel-zoom";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -63,6 +63,7 @@ const state = {
   collapsedVolumeIds: new Set(),
   storyMapsCollapsed: false,
   camera: { x: 0, y: 0 },
+  canvasZoom: 1,
   canvasAnchor: null,
   canvasBounds: null,
   canvasInitialized: false,
@@ -3098,6 +3099,7 @@ async function loadProject(projectId) {
   }
   state.storyMapsCollapsed = localStorage.getItem(`motu.storyMapsCollapsed.${projectId}`) === "true";
   state.camera = { x: 0, y: 0 };
+  state.canvasZoom = 1;
   state.canvasAnchor = null;
   state.canvasBounds = null;
   state.canvasInitialized = false;
@@ -3285,6 +3287,67 @@ function nodePortMarkup(shape) {
 
 const MAX_CANVAS_RADIUS = 10000;
 const CANVAS_GROWTH_MARGIN = 260;
+const MIN_CANVAS_ZOOM = .25;
+const MAX_CANVAS_ZOOM = 2.5;
+
+// Node positions stay in world units; camera translation stays in screen pixels.
+function canvasViewportPointToWorld(x, y) {
+  return { x: (x - state.camera.x) / state.canvasZoom, y: (y - state.camera.y) / state.canvasZoom };
+}
+
+function canvasClientPointToWorld(clientX, clientY) {
+  const bounds = $("#mapViewport").getBoundingClientRect();
+  return canvasViewportPointToWorld(clientX - bounds.left, clientY - bounds.top);
+}
+
+function visibleCanvasWorldBounds() {
+  const viewport = $("#mapViewport");
+  const start = canvasViewportPointToWorld(0, 0);
+  const end = canvasViewportPointToWorld(viewport.clientWidth, viewport.clientHeight);
+  return { left: start.x, top: start.y, right: end.x, bottom: end.y, width: end.x - start.x, height: end.y - start.y };
+}
+
+function zoomCanvasAt(zoom, clientX, clientY) {
+  if (!Number.isFinite(zoom)) return;
+  ensureCanvasState();
+  if (!state.canvasInitialized) return;
+  const viewport = $("#mapViewport");
+  const bounds = viewport.getBoundingClientRect();
+  if (!viewport.clientWidth || !viewport.clientHeight) return;
+  const nextZoom = Math.max(MIN_CANVAS_ZOOM, Math.min(MAX_CANVAS_ZOOM, zoom));
+  if (nextZoom === state.canvasZoom) return;
+  const x = Number.isFinite(clientX) ? clientX - bounds.left : viewport.clientWidth / 2;
+  const y = Number.isFinite(clientY) ? clientY - bounds.top : viewport.clientHeight / 2;
+  const world = canvasViewportPointToWorld(x, y);
+  state.canvasZoom = nextZoom;
+  state.camera.x = x - world.x * nextZoom;
+  state.camera.y = y - world.y * nextZoom;
+  $("#canvasContextMenu").hidden = true;
+  applyCamera();
+}
+
+function handleCanvasWheel(event) {
+  // Cancel the browser's page zoom even when the pointer is over a map overlay.
+  if (event.ctrlKey) event.preventDefault();
+  if (event.target.closest(".minimap-panel, .canvas-context-menu, .canvas-zoom-controls")) return;
+  event.preventDefault();
+  if (event.ctrlKey) {
+    // Keep an in-progress drag/selection in its original coordinate system.
+    if (event.buttons || state.portDrag || state.selectionDrag) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? $("#mapViewport").clientHeight : 1;
+    const delta = Math.max(-240, Math.min(240, event.deltaY * unit));
+    zoomCanvasAt(state.canvasZoom * Math.exp(-delta * .002), event.clientX, event.clientY);
+  } else {
+    panCanvasBy(-event.deltaX, -event.deltaY);
+  }
+}
+
+function bindCanvasZoomInteractions() {
+  $("#mapViewport").addEventListener("wheel", handleCanvasWheel, { passive: false });
+  $("#canvasZoomOut").addEventListener("click", () => zoomCanvasAt(state.canvasZoom / 1.2));
+  $("#canvasZoomIn").addEventListener("click", () => zoomCanvasAt(state.canvasZoom * 1.2));
+  $("#canvasZoomReset").addEventListener("click", () => zoomCanvasAt(1));
+}
 
 function nodeWorldSize(node) {
   if (node.shape === "circle") return { width: 124, height: 124 };
@@ -3318,8 +3381,7 @@ function expandCanvasBoundsForNodes() {
 
 function expandCanvasBoundsToVisible() {
   if (!state.canvasBounds || !state.canvasAnchor) return;
-  const viewport = $("#mapViewport");
-  const visible = { left: -state.camera.x, top: -state.camera.y, right: viewport.clientWidth - state.camera.x, bottom: viewport.clientHeight - state.camera.y };
+  const visible = visibleCanvasWorldBounds();
   if (visible.left < state.canvasBounds.minX) state.canvasBounds.minX = Math.max(state.canvasAnchor.x - MAX_CANVAS_RADIUS, visible.left - CANVAS_GROWTH_MARGIN);
   if (visible.top < state.canvasBounds.minY) state.canvasBounds.minY = Math.max(state.canvasAnchor.y - MAX_CANVAS_RADIUS, visible.top - CANVAS_GROWTH_MARGIN);
   if (visible.right > state.canvasBounds.maxX) state.canvasBounds.maxX = Math.min(state.canvasAnchor.x + MAX_CANVAS_RADIUS, visible.right + CANVAS_GROWTH_MARGIN);
@@ -3331,8 +3393,8 @@ function clampCamera() {
   const viewport = $("#mapViewport");
   const minWorldX = state.canvasAnchor.x - MAX_CANVAS_RADIUS; const maxWorldX = state.canvasAnchor.x + MAX_CANVAS_RADIUS;
   const minWorldY = state.canvasAnchor.y - MAX_CANVAS_RADIUS; const maxWorldY = state.canvasAnchor.y + MAX_CANVAS_RADIUS;
-  state.camera.x = Math.max(viewport.clientWidth - maxWorldX, Math.min(-minWorldX, state.camera.x));
-  state.camera.y = Math.max(viewport.clientHeight - maxWorldY, Math.min(-minWorldY, state.camera.y));
+  state.camera.x = Math.max(viewport.clientWidth - maxWorldX * state.canvasZoom, Math.min(-minWorldX * state.canvasZoom, state.camera.x));
+  state.camera.y = Math.max(viewport.clientHeight - maxWorldY * state.canvasZoom, Math.min(-minWorldY * state.canvasZoom, state.camera.y));
 }
 
 function applyCamera() {
@@ -3342,8 +3404,13 @@ function applyCamera() {
   if (!viewport.clientWidth || !viewport.clientHeight) return;
   clampCamera();
   expandCanvasBoundsToVisible();
-  $("#nodeLayer").style.transform = `translate(${state.camera.x}px, ${state.camera.y}px)`;
-  $("#mapViewport").style.backgroundPosition = `${state.camera.x}px ${state.camera.y}px`;
+  $("#nodeLayer").style.transform = `translate(${state.camera.x}px, ${state.camera.y}px) scale(${state.canvasZoom})`;
+  viewport.style.setProperty("--canvas-zoom", state.canvasZoom);
+  viewport.style.backgroundPosition = `${state.camera.x}px ${state.camera.y}px`;
+  viewport.style.backgroundSize = `${24 * state.canvasZoom}px ${24 * state.canvasZoom}px`;
+  $("#canvasZoomReset").textContent = `${Math.round(state.canvasZoom * 100)}%`;
+  $("#canvasZoomOut").disabled = state.canvasZoom <= MIN_CANVAS_ZOOM;
+  $("#canvasZoomIn").disabled = state.canvasZoom >= MAX_CANVAS_ZOOM;
   renderEdges();
   renderMinimap();
 }
@@ -3356,18 +3423,16 @@ function panCanvasBy(dx, dy) {
 
 function centerCanvasOnAnchor() {
   ensureCanvasState();
-  const viewport = $("#mapViewport");
-  state.camera.x = viewport.clientWidth / 2 - state.canvasAnchor.x;
-  state.camera.y = viewport.clientHeight / 2 - state.canvasAnchor.y;
-  applyCamera();
+  if (!state.canvasAnchor) return;
+  centerCanvasOnWorldPoint(state.canvasAnchor.x, state.canvasAnchor.y);
   toast("已回到流程图开始中心");
 }
 
 function centerCanvasOnWorldPoint(x, y) {
   ensureCanvasState();
   const viewport = $("#mapViewport");
-  state.camera.x = viewport.clientWidth / 2 - x;
-  state.camera.y = viewport.clientHeight / 2 - y;
+  state.camera.x = viewport.clientWidth / 2 - x * state.canvasZoom;
+  state.camera.y = viewport.clientHeight / 2 - y * state.canvasZoom;
   applyCamera();
 }
 
@@ -3378,7 +3443,8 @@ function renderMinimap() {
   const width = Math.max(1, bounds.maxX - bounds.minX); const height = Math.max(1, bounds.maxY - bounds.minY);
   const nodesForMap = activeMapNodes();
   const edgesForMap = activeMapEdges();
-  const shouldShow = nodesForMap.length >= 5 || width > viewport.clientWidth * 1.15 || height > viewport.clientHeight * 1.15 || Math.abs(state.camera.x) + Math.abs(state.camera.y) > 20;
+  const visible = visibleCanvasWorldBounds();
+  const shouldShow = nodesForMap.length >= 5 || width > visible.width * 1.15 || height > visible.height * 1.15 || Math.abs(state.camera.x) + Math.abs(state.camera.y) > 20;
   panel.classList.toggle("hidden", !shouldShow);
   if (!shouldShow) return;
   const placedLeft = parseFloat(panel.style.left); const placedTop = parseFloat(panel.style.top);
@@ -3400,8 +3466,7 @@ function renderMinimap() {
     const size = nodeWorldSize(node);
     return `<rect x="${node.x}" y="${node.y}" width="${size.width}" height="${size.height}" rx="12" fill="${colors[node.color] || colors.blue}"/>`;
   }).join("");
-  const visibleX = -state.camera.x; const visibleY = -state.camera.y;
-  svg.innerHTML = `<g class="minimap-edges">${edges}</g><g class="minimap-nodes">${nodes}</g><circle class="minimap-anchor" cx="${state.canvasAnchor.x}" cy="${state.canvasAnchor.y}" r="10"/><rect id="minimapViewportRect" class="minimap-viewport-rect" x="${visibleX}" y="${visibleY}" width="${viewport.clientWidth}" height="${viewport.clientHeight}"/>`;
+  svg.innerHTML = `<g class="minimap-edges">${edges}</g><g class="minimap-nodes">${nodes}</g><circle class="minimap-anchor" cx="${state.canvasAnchor.x}" cy="${state.canvasAnchor.y}" r="10"/><rect id="minimapViewportRect" class="minimap-viewport-rect" x="${visible.left}" y="${visible.top}" width="${visible.width}" height="${visible.height}"/>`;
 }
 
 function renderMap() {
@@ -3466,7 +3531,7 @@ function renderEdges() {
     const target = positions.get(edge.target_id)?.[targetPort];
     if (!source || !target) return "";
     const path = connectorPath(source, target, sourcePort, targetPort);
-    const middle = { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 - 7 };
+    const middle = { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 - 7 * state.canvasZoom };
     const style = edge.line_style || "solid";
     const color = edge.color || "blue";
     const selected = edge.id === state.selectedEdgeId || state.selectedEdgeIds.has(edge.id) ? " selected" : "";
@@ -3476,7 +3541,7 @@ function renderEdges() {
     const lines = [];
     if (edge.label?.trim()) lines.push(edge.label.trim().split(/\r?\n/)[0].slice(0, 28));
     if (chapter) lines.push(`链接 ${String(chapterIndex).padStart(2, "0")} · ${chapter.title.slice(0, 24)}`);
-    const label = lines.length ? `<text class="edge-label" x="${middle.x}" y="${middle.y - (lines.length - 1) * 7}" text-anchor="middle">${lines.map((line, index) => `<tspan x="${middle.x}" dy="${index ? 15 : 0}">${escapeHtml(line)}</tspan>`).join("")}</text>` : "";
+    const label = lines.length ? `<text class="edge-label" x="${middle.x}" y="${middle.y - (lines.length - 1) * 7 * state.canvasZoom}" text-anchor="middle">${lines.map((line, index) => `<tspan x="${middle.x}" dy="${index ? 15 * state.canvasZoom : 0}">${escapeHtml(line)}</tspan>`).join("")}</text>` : "";
     return `<path class="edge-hit${pending}" data-edge-id="${edge.id}" d="${path}"/><path class="edge-line line-${style}${selected}${pending}" data-edge-color="${color}" marker-end="url(#arrow-${color})" data-edge-id="${edge.id}" d="${path}"/>${label}`;
   }).join("");
   let preview = "";
@@ -3525,7 +3590,7 @@ function connectorPath(source, target, sourcePort, targetPort) {
   const sourceVector = vectors[sourcePort] || vectors.right;
   const targetVector = vectors[targetPort] || vectors.left;
   const distance = Math.hypot(target.x - source.x, target.y - source.y);
-  const bend = Math.max(48, Math.min(150, distance * .42));
+  const bend = Math.max(48 * state.canvasZoom, Math.min(150 * state.canvasZoom, distance * .42));
   const c1 = { x: source.x + sourceVector[0] * bend, y: source.y + sourceVector[1] * bend };
   const c2 = { x: target.x + targetVector[0] * bend, y: target.y + targetVector[1] * bend };
   return `M ${source.x} ${source.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${target.x} ${target.y}`;
@@ -5074,6 +5139,7 @@ function rememberActiveMapView() {
   if (!state.activeMapId || !state.canvasInitialized) return;
   state.mapViewStates.set(state.activeMapId, {
     camera: { ...state.camera },
+    zoom: state.canvasZoom,
     anchor: state.canvasAnchor ? { ...state.canvasAnchor } : null,
     bounds: state.canvasBounds ? { ...state.canvasBounds } : null,
     initialized: state.canvasInitialized,
@@ -5083,6 +5149,7 @@ function rememberActiveMapView() {
 function restoreMapView(mapId) {
   const saved = state.mapViewStates.get(mapId);
   state.camera = saved?.camera ? { ...saved.camera } : { x: 0, y: 0 };
+  state.canvasZoom = Number.isFinite(saved?.zoom) ? Math.max(MIN_CANVAS_ZOOM, Math.min(MAX_CANVAS_ZOOM, saved.zoom)) : 1;
   state.canvasAnchor = saved?.anchor ? { ...saved.anchor } : null;
   state.canvasBounds = saved?.bounds ? { ...saved.bounds } : null;
   state.canvasInitialized = Boolean(saved?.initialized);
@@ -5197,8 +5264,9 @@ async function addNode(type = "plot", shape = "rounded", position = null) {
   }
   const viewport = $("#mapViewport");
   ensureCanvasState();
-  const x = position?.x ?? viewport.clientWidth / 2 - state.camera.x - 84 + (Math.random() - .5) * 100;
-  const y = position?.y ?? viewport.clientHeight / 2 - state.camera.y - 50 + (Math.random() - .5) * 80;
+  const center = canvasViewportPointToWorld(viewport.clientWidth / 2, viewport.clientHeight / 2);
+  const x = position?.x ?? center.x - 84 + (Math.random() - .5) * 100;
+  const y = position?.y ?? center.y - 50 + (Math.random() - .5) * 80;
   const shapeNames = {
     rectangle: "新流程", rounded: "新节点", diamond: "新判断", circle: "新节点",
     ellipse: "开始 / 结束", parallelogram: "输入 / 输出", hexagon: "新准备",
@@ -5740,14 +5808,15 @@ function bindNodeInteractions() {
       }))
       .filter(item => item.element);
     const startX = event.clientX; const startY = event.clientY;
+    const dragZoom = state.canvasZoom;
     let moved = false;
     element.setPointerCapture(event.pointerId);
     const move = moveEvent => {
       const dx = moveEvent.clientX - startX; const dy = moveEvent.clientY - startY;
       if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
       dragNodes.forEach(item => {
-        item.node.x = item.originX + dx;
-        item.node.y = item.originY + dy;
+        item.node.x = item.originX + dx / dragZoom;
+        item.node.y = item.originY + dy / dragZoom;
         item.element.style.left = `${item.node.x}px`;
         item.element.style.top = `${item.node.y}px`;
       });
@@ -5932,12 +6001,12 @@ function bindMinimapInteractions() {
     if (!event.target.closest("#minimapViewportRect")) {
       const worldX = bounds.minX + (event.clientX - svgRect.left) * scaleX;
       const worldY = bounds.minY + (event.clientY - svgRect.top) * scaleY;
-      state.camera.x = viewport.clientWidth / 2 - worldX; state.camera.y = viewport.clientHeight / 2 - worldY; applyCamera();
+      centerCanvasOnWorldPoint(worldX, worldY);
       originCamera = { ...state.camera };
     }
     const move = moveEvent => {
-      state.camera.x = originCamera.x - (moveEvent.clientX - startX) * scaleX;
-      state.camera.y = originCamera.y - (moveEvent.clientY - startY) * scaleY;
+      state.camera.x = originCamera.x - (moveEvent.clientX - startX) * scaleX * state.canvasZoom;
+      state.camera.y = originCamera.y - (moveEvent.clientY - startY) * scaleY * state.canvasZoom;
       applyCamera();
     };
     const finish = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); };
@@ -5952,10 +6021,7 @@ function bindMinimapInteractions() {
     event.stopPropagation();
     setCanvasControlScheme(state.canvasControlScheme === "classic" ? "mixed" : "classic", true);
   });
-  viewport.addEventListener("wheel", event => {
-    if (event.target.closest(".minimap-panel")) return;
-    event.preventDefault(); panCanvasBy(-event.deltaX, -event.deltaY);
-  }, { passive: false });
+  bindCanvasZoomInteractions();
   document.addEventListener("keydown", event => {
     if (event.code !== "Space" || event.target.matches("input, textarea, select, button")) return;
     event.preventDefault(); state.spacePressed = true; viewport.classList.add("space-pan");
@@ -5969,7 +6035,7 @@ function bindMinimapInteractions() {
 function bindCanvasSelection() {
   const viewport = $("#mapViewport");
   viewport.addEventListener("pointerdown", event => {
-    if (event.target.closest(".minimap-panel, .canvas-context-menu")) return;
+    if (event.target.closest(".minimap-panel, .canvas-context-menu, .canvas-zoom-controls")) return;
     if (state.panMode || state.spacePressed || event.button === 1) { startCanvasPan(event); return; }
     if (event.button !== 0) return;
     const interactiveTarget = event.target.closest("button, .story-node, .node-quick-actions, .canvas-context-menu, .map-empty, .minimap-panel, [data-edge-id]");
@@ -6619,6 +6685,7 @@ function bindEvents() {
         const viewportBounds = $("#mapViewport").getBoundingClientRect();
         const previewWidth = dragPreview.offsetWidth;
         const previewHeight = dragPreview.offsetHeight;
+        dragPreview.style.scale = state.canvasZoom;
         dragPreview.style.left = `${pointerEvent.clientX - previewWidth / 2}px`;
         dragPreview.style.top = `${pointerEvent.clientY - previewHeight / 2}px`;
         dragPreview.classList.toggle(
@@ -6654,9 +6721,10 @@ function bindEvents() {
         const viewport = $("#mapViewport");
         const bounds = viewport.getBoundingClientRect();
         if (upEvent.clientX < bounds.left || upEvent.clientX > bounds.right || upEvent.clientY < bounds.top || upEvent.clientY > bounds.bottom) return;
+        const world = canvasClientPointToWorld(upEvent.clientX, upEvent.clientY);
         addNode(button.dataset.type, button.dataset.shape, {
-          x: upEvent.clientX - bounds.left - state.camera.x - 80,
-          y: upEvent.clientY - bounds.top - state.camera.y - 40,
+          x: world.x - 80,
+          y: world.y - 40,
         });
       };
       const cancel = cancelEvent => {
@@ -6978,6 +7046,7 @@ async function clearActiveMapCanvas() {
     state.selectedEdgeId = null; state.selectedEdgeIds.clear();
     state.connectSourceId = null;
     state.camera = { x: 0, y: 0 };
+    state.canvasZoom = 1;
     state.canvasAnchor = null;
     state.canvasBounds = null;
     state.canvasInitialized = false;

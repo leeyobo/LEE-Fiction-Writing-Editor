@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v128-hexagon-border-consistency";
+const CACHE = "leeroboer-shell-v129-canvas-wheel-zoom";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(
