@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v135-english-map-hint-right-12";
+const CACHE = "leeroboer-shell-v136-english-writing-toolbar-88";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(

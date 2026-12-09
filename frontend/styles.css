@@ -1340,3 +1340,13 @@ html[lang="en-US"] .flow-palette .clear-canvas-button { min-width: 48px; }
 }
 /* End English map toolbar. */
 
+/* English writing toolbar only. */
+html[lang="en-US"] .editor-toolbar { zoom: .88; min-width: 0; gap: 8px; overflow-x: auto; }
+html[lang="en-US"] .write-view.split-active .editor-toolbar { width: auto; }
+html[lang="en-US"] .write-view.split-active.active { grid-template-columns: minmax(0,1fr) minmax(0,var(--split-pane-width,390px)); grid-template-rows: 45.76px minmax(0,1fr); }
+html[lang="en-US"] .split-pane-resizer { top: 45.76px; }
+@media (max-width: 680px) {
+  html[lang="en-US"] .split-pane { top: 39.6px; }
+}
+/* End English writing toolbar. */
+
