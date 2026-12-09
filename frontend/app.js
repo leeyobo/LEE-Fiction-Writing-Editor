@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v131-hexagon-preview-outline";
+const DESKTOP_ASSET_BUILD = "v132-editor-paragraph-roundtrip";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -1594,7 +1594,7 @@ function editorBlockToMarkdown(node) {
   const tag = node.tagName.toLowerCase();
   const inline = () => [...node.childNodes].map(inlineEditorNodeToMarkdown).join("").trimEnd();
   if (/^h[1-6]$/.test(tag)) return `${"#".repeat(Number(tag[1]))} ${inline()}`;
-  if (tag === "p" || tag === "div") return inline();
+  if (tag === "p" || tag === "div") return richContainerToMarkdown(node);
   if (tag === "blockquote") return inline().split("\n").map(line => `> ${line}`).join("\n");
   if (tag === "ul" || tag === "ol") return [...node.children].filter(child => child.tagName.toLowerCase() === "li").map((item, index) => `${tag === "ol" ? `${index + 1}.` : "-"} ${[...item.childNodes].map(inlineEditorNodeToMarkdown).join("")}`).join("\n");
   if (tag === "pre") {
@@ -1612,7 +1612,28 @@ function editorBlockToMarkdown(node) {
 }
 
 function richContainerToMarkdown(container) {
-  return [...container.childNodes].map(editorBlockToMarkdown).join("\n\n").replace(/\u200B/g, "").replace(/\n{3,}/g, "\n\n").trimEnd();
+  const blocks = [];
+  let inlineNodes = [];
+  const flushInline = () => {
+    if (!inlineNodes.length) return;
+    blocks.push(inlineNodes.map(inlineEditorNodeToMarkdown).join("").trimEnd());
+    inlineNodes = [];
+  };
+  for (const node of container.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE && node.nodeType !== Node.ELEMENT_NODE) continue;
+    const isBlock = node.nodeType === Node.ELEMENT_NODE
+      && /^(?:p|div|h[1-6]|blockquote|ul|ol|pre|table|hr)$/.test(node.tagName.toLowerCase());
+    if (isBlock) {
+      flushInline();
+      blocks.push(editorBlockToMarkdown(node));
+    } else {
+      // IME, paste and formatting can split one visual paragraph into many DOM nodes.
+      // Only real block elements separate paragraphs; inline siblings stay together.
+      inlineNodes.push(node);
+    }
+  }
+  flushInline();
+  return blocks.join("\n\n").replace(/\u200B/g, "").replace(/\n{3,}/g, "\n\n").trimEnd();
 }
 
 function editorToMarkdown() {
