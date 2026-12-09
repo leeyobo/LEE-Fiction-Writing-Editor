@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v147-localize-batch-delete-done";
+const DESKTOP_ASSET_BUILD = "v148-localize-delete-dialog-details";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -5049,12 +5049,12 @@ function openDeleteVolumeDialog(volumeId) {
   const chapters = state.project.chapters.filter(chapter => chapter.volume_id === volumeId);
   const target = state.project.volumes.find(item => item.id !== volumeId);
   state.pendingVolumeDeleteId = volumeId;
-  $("#deleteVolumeSummary").textContent = `将删除“${volume.title}”。`;
+  $("#deleteVolumeSummary").textContent = t("deletion.itemSummary", { title: volume.title }, `将删除“${volume.title}”。`);
   $("#deleteVolumeDetails").textContent = chapters.length
     ? (target
-      ? `其中 ${chapters.length} 个章节将移动到“${target.title}”，章节正文和故事地图链接会保留。`
-      : `其中 ${chapters.length} 个章节会保留为“未分卷”，章节正文和故事地图链接不会删除。`)
-    : "这个故事卷没有章节。";
+      ? t(chapters.length === 1 ? "deletion.volumeMoveOne" : "deletion.volumeMoveMany", { count: chapters.length, title: target.title }, `其中 ${chapters.length} 个章节将移动到“${target.title}”，章节正文和故事地图链接会保留。`)
+      : t(chapters.length === 1 ? "deletion.volumeUnassignedOne" : "deletion.volumeUnassignedMany", { count: chapters.length }, `其中 ${chapters.length} 个章节会保留为“未分卷”，章节正文和故事地图链接不会删除。`))
+    : t("deletion.volumeEmpty", {}, "这个故事卷没有章节。");
   $("#deleteVolumeDialog").showModal();
 }
 
@@ -6964,9 +6964,13 @@ function openChapterDeleteDialog(chapterIds) {
   const nodeLinkCount = state.project.nodes.filter(node => deleted.has(node.chapter_id)).length;
   const edgeLinkCount = state.project.edges.filter(edge => deleted.has(edge.chapter_id)).length;
   state.pendingChapterDeleteIds = ids;
-  $("#chapterDeleteTitle").textContent = ids.length === 1 ? "确认删除章节？" : `确认删除 ${ids.length} 个章节？`;
-  $("#chapterDeleteSummary").textContent = ids.length === 1 ? `将删除“${chapters[0].title}”。` : `将批量删除选中的 ${ids.length} 个章节。`;
-  $("#chapterDeleteDetails").textContent = `${nodeLinkCount} 个节点链接和 ${edgeLinkCount} 个箭头链接会自动断开。`;
+  $("#chapterDeleteTitle").textContent = ids.length === 1
+    ? tr("确认删除章节？")
+    : t("deletion.chapterMultipleTitle", { count: ids.length }, `确认删除 ${ids.length} 个章节？`);
+  $("#chapterDeleteSummary").textContent = ids.length === 1
+    ? t("deletion.itemSummary", { title: chapters[0].title }, `将删除“${chapters[0].title}”。`)
+    : t("deletion.chapterMultipleSummary", { count: ids.length }, `将批量删除选中的 ${ids.length} 个章节。`);
+  $("#chapterDeleteDetails").textContent = t("deletion.chapterLinks", { nodes: nodeLinkCount, edges: edgeLinkCount }, `${nodeLinkCount} 个节点链接和 ${edgeLinkCount} 个箭头链接会自动断开。`);
   $("#chapterDeleteDialog").showModal();
 }
 

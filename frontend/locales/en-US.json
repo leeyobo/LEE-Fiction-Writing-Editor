@@ -299,6 +299,17 @@
       "newVolume": "New Volume",
       "newChapter": "New Chapter"
     },
+    "deletion": {
+      "itemSummary": "“{{title}}” will be deleted.",
+      "chapterMultipleTitle": "Delete {{count}} chapters?",
+      "chapterMultipleSummary": "The {{count}} selected chapters will be deleted.",
+      "chapterLinks": "Node links: {{nodes}}; arrow links: {{edges}}. These will be disconnected automatically.",
+      "volumeMoveOne": "The chapter will be moved to “{{title}}”. Chapter text and story map links will be preserved.",
+      "volumeMoveMany": "The {{count}} chapters will be moved to “{{title}}”. Chapter text and story map links will be preserved.",
+      "volumeUnassignedOne": "The chapter will remain unassigned. Chapter text and story map links will not be deleted.",
+      "volumeUnassignedMany": "The {{count}} chapters will remain unassigned. Chapter text and story map links will not be deleted.",
+      "volumeEmpty": "This volume has no chapters."
+    },
     "units": {
       "words": "{{count}} words",
       "chapters": "{{count}} chapters",

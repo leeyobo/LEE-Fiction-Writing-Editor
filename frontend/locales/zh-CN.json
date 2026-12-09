@@ -299,6 +299,17 @@
       "newVolume": "新卷",
       "newChapter": "新章节"
     },
+    "deletion": {
+      "itemSummary": "将删除“{{title}}”。",
+      "chapterMultipleTitle": "确认删除 {{count}} 个章节？",
+      "chapterMultipleSummary": "将批量删除选中的 {{count}} 个章节。",
+      "chapterLinks": "{{nodes}} 个节点链接和 {{edges}} 个箭头链接会自动断开。",
+      "volumeMoveOne": "其中 {{count}} 个章节将移动到“{{title}}”，章节正文和故事地图链接会保留。",
+      "volumeMoveMany": "其中 {{count}} 个章节将移动到“{{title}}”，章节正文和故事地图链接会保留。",
+      "volumeUnassignedOne": "其中 {{count}} 个章节会保留为“未分卷”，章节正文和故事地图链接不会删除。",
+      "volumeUnassignedMany": "其中 {{count}} 个章节会保留为“未分卷”，章节正文和故事地图链接不会删除。",
+      "volumeEmpty": "这个故事卷没有章节。"
+    },
     "units": {
       "words": "{{count}} 字",
       "chapters": "{{count}} 章",
