@@ -38,6 +38,7 @@ test("node icons stay centered and selection outlines follow the shape at differ
     let checks = 0;
     let outlineChecks = 0;
     let previewChecks = 0;
+    let hexagonChecks = 0;
     for (const scale of [1, 1.25, 1.5, 2]) {
       document.documentElement.style.zoom = scale;
       document.body.style.fontSize = (12 * scale) + "px";
@@ -121,10 +122,56 @@ test("node icons stay centered and selection outlines follow the shape at differ
       }
       parallelogram.style.removeProperty("height");
       delete parallelogram.dataset.color;
+      const hexagon = document.querySelector(".shape-hexagon");
+      const rectangle = document.querySelector(".shape-rectangle");
+      for (const color of ["blue", "violet", "green", "amber", "rose", "slate"]) {
+        hexagon.dataset.color = rectangle.dataset.color = color;
+        hexagon.classList.remove("selected");
+        rectangle.classList.remove("selected");
+        const label = "hexagon " + color + " scale " + scale;
+        const reference = getComputedStyle(rectangle);
+        const edge = getComputedStyle(hexagon, "::before");
+        const fill = getComputedStyle(hexagon, "::after");
+        if (edge.backgroundColor !== reference.borderTopColor) errors.push(label + ": border color differs from other shapes");
+        if (fill.backgroundColor !== reference.backgroundColor) errors.push(label + ": fill color differs from other shapes");
+        for (const side of ["top", "right", "bottom", "left"]) {
+          if (Math.abs(parseFloat(fill[side]) - 1) > .01) errors.push(label + ": border is not the standard one-pixel thickness on " + side);
+        }
+        const width = parseFloat(getComputedStyle(hexagon).width);
+        const height = parseFloat(getComputedStyle(hexagon).height);
+        const inset = parseFloat(fill.top);
+        const vertices = (w, h, offset) => [[w / 4, 0], [3 * w / 4, 0], [w, h / 2], [3 * w / 4, h], [w / 4, h], [0, h / 2]].map(([x, y]) => [x + offset, y + offset]);
+        const outerPoints = vertices(width, height, 0);
+        const innerPoints = vertices(width - 2 * inset, height - 2 * inset, inset);
+        const polygon = "polygon(25% 0px, 75% 0px, 100% 50%, 75% 100%, 25% 100%, 0px 50%)";
+        if (edge.clipPath !== polygon || fill.clipPath !== polygon) errors.push(label + ": one of the six outline sides has changed");
+        for (let index = 0; index < 6; index++) {
+          const [x, y] = outerPoints[index];
+          const [nextX, nextY] = outerPoints[(index + 1) % 6];
+          const [innerX, innerY] = innerPoints[index];
+          const thickness = Math.abs((nextX - x) * (innerY - y) - (nextY - y) * (innerX - x)) / Math.hypot(nextX - x, nextY - y);
+          // Insetting a percentage polygon changes its diagonal slope slightly.
+          if (Math.abs(thickness - 1) > .15) errors.push(label + ": side " + index + " differs from the other shapes' border thickness (" + thickness + ")");
+        }
+        const before = hexagon.getBoundingClientRect();
+        hexagon.classList.add("selected");
+        rectangle.classList.add("selected");
+        const selected = getComputedStyle(hexagon, "::before");
+        const after = hexagon.getBoundingClientRect();
+        if (selected.backgroundColor !== getComputedStyle(rectangle).borderTopColor || selected.filter === "none") errors.push(label + ": selection highlight was lost");
+        if (Math.abs(parseFloat(getComputedStyle(hexagon, "::after").top) - 3) > .01) errors.push(label + ": selection thickness changed");
+        if (["x", "y", "width", "height"].some(key => Math.abs(before[key] - after[key]) > .01)) errors.push(label + ": selection changes node layout or connection anchors");
+        hexagonChecks++;
+      }
+      delete hexagon.dataset.color;
+      delete rectangle.dataset.color;
     }
     document.documentElement.style.zoom = 1;
     document.body.style.fontSize = "16px";
-    document.getElementById("result").textContent = JSON.stringify({ checks, outlineChecks, previewChecks, errors });
+    // Keep the normal-border comparison visible in the optional screenshot.
+    document.querySelector(".shape-hexagon").classList.remove("selected");
+    document.querySelector(".shape-rectangle").classList.remove("selected");
+    document.getElementById("result").textContent = JSON.stringify({ checks, outlineChecks, previewChecks, hexagonChecks, errors });
   </script>`);
   const args = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
     `--user-data-dir=${path.join(temporary, "profile")}`, "--window-size=1100,1000", "--dump-dom"];
@@ -143,5 +190,6 @@ test("node icons stay centered and selection outlines follow the shape at differ
   assert.equal(measurements.checks, 36);
   assert.equal(measurements.outlineChecks, 72);
   assert.equal(measurements.previewChecks, 4);
+  assert.equal(measurements.hexagonChecks, 24);
   assert.deepEqual(measurements.errors, []);
 });
