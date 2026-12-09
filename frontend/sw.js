@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v126-editor-paragraph-roundtrip";
+const CACHE = "leeroboer-shell-v127-writing-paper-height";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(
