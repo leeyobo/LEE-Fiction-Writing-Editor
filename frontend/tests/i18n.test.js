@@ -37,8 +37,9 @@ const intentionallyNative = new Set(["简体中文"]);
 const missing = [...candidates].filter(value => !en.source[value] && !semanticText.has(value) && !intentionallyNative.has(value));
 assert.deepEqual(missing, [], `untranslated static strings: ${missing.join(", ")}`);
 
-for (const dynamicLabel of ["修改", "改名", "重命名地图", "重命名故事地图", "保存名称", "删除地图", "章节", "删卷", "新建章节", "删除章节", "删除故事卷"]) {
+for (const dynamicLabel of ["修改", "改名", "重命名地图", "重命名故事地图", "保存名称", "删除地图", "章节", "删卷", "新建章节", "删除章节", "删除故事卷", "批量删除", "完成"]) {
   assert.ok(en.source[dynamicLabel], `missing dynamic translation: ${dynamicLabel}`);
 }
+assert.equal(en.source["完成"], "Done", "the batch-selection completion label must be English");
 
 console.log(`i18n catalogs OK: ${flattenKeys(en.messages).length} message keys, ${Object.keys(en.source).length} static translations`);

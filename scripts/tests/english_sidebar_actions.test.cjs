@@ -53,6 +53,8 @@ for (const width of [1440, 1176, 800, 640, 360]) {
           panel.classList.add("mobile-active");
           state.project = { id:"test-project", volumes:[{ id:"volume-1", title:"Volume 1" }],
             chapters:[{ id:"chapter-1", volume_id:"volume-1", title:"Chapter 1", content:"", position:0 }] };
+          const batchButton = document.querySelector("#chapterBatchButton");
+          batchButton.addEventListener("click", toggleChapterBulkMode);
           const targetSelector = ".chapter-action-button";
           const otherSelector = "#chapterBatchButton, #addVolumeButton, .project-transfer-button, #addStoryMapButton, .volume-actions button, .volume-label-info strong, .chapter-copy strong, .chapter-number";
           const snapshot = () => [...panel.querySelectorAll("*"), panel].map(element => {
@@ -63,6 +65,25 @@ for (const width of [1440, 1176, 800, 640, 360]) {
           for (const language of ["zh-CN", "en-US"]) {
             localStorage.setItem("motu.language", language);
             await MotuI18n.init();
+            state.chapterBulkMode = false;
+            state.project.chapters = [{ id:"chapter-1", volume_id:"volume-1", title:"Chapter 1", content:"", position:0 }];
+            renderChapters();
+            const idleLabel = language === "en-US" ? "Batch delete" : "批量删除";
+            const doneLabel = language === "en-US" ? "Done" : "完成";
+            const projectBefore = JSON.stringify(state.project);
+            // Assert immediately after the real click handler, without waiting for DOM auto-translation.
+            check(batchButton.textContent === idleLabel, language + ": initial batch label is localized synchronously", batchButton.textContent);
+            for (let cycle = 0; cycle < 3; cycle++) {
+              state.selectedChapterIds.add("chapter-1");
+              batchButton.click();
+              check(state.chapterBulkMode && batchButton.classList.contains("active") && batchButton.textContent === doneLabel, language + ": entering bulk mode displays the localized Done label", batchButton.textContent);
+              check(state.selectedChapterIds.size === 0 && panel.querySelector(".chapter-select"), language + ": entering bulk mode clears old selections and shows checkboxes");
+              state.selectedChapterIds.add("chapter-1");
+              batchButton.click();
+              check(!state.chapterBulkMode && !batchButton.classList.contains("active") && batchButton.textContent === idleLabel, language + ": exiting bulk mode restores the localized Batch delete label", batchButton.textContent);
+              check(state.selectedChapterIds.size === 0 && !panel.querySelector(".chapter-select"), language + ": exiting bulk mode clears selections and hides checkboxes");
+            }
+            check(JSON.stringify(state.project) === projectBefore, language + ": changing selection mode never modifies chapter data");
             for (const zoom of [1, 1.25, 1.5]) {
               document.documentElement.style.zoom = zoom;
               document.querySelector(".test-workspace").style.height = innerHeight / zoom + "px";
@@ -72,6 +93,7 @@ for (const width of [1440, 1176, 800, 640, 360]) {
                   state.chapterBulkMode = mode === "bulk";
                   state.project.chapters = mode === "empty" ? [] : [{ id:"chapter-1", volume_id:"volume-1", title:"Chapter 1", content:"", position:0 }];
                   renderChapters();
+                  check(batchButton.textContent === (mode === "bulk" ? doneLabel : idleLabel), language + "/" + mode + ": rerender keeps the current button label localized", batchButton.textContent);
                   MotuI18n.apply(panel);
                   const label = language + "/" + innerWidth + "/zoom=" + zoom + "/night=" + night + "/" + mode;
                   if (language === "zh-CN") {

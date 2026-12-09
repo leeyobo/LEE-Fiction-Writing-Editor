@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v146-restore-volume-toolbar-buttons";
+const DESKTOP_ASSET_BUILD = "v147-localize-batch-delete-done";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -3174,7 +3174,7 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
   state.project.volumes ||= [];
   $(".chapter-panel").classList.toggle("bulk-mode", state.chapterBulkMode);
   $("#chapterBatchButton").classList.toggle("active", state.chapterBulkMode);
-  $("#chapterBatchButton").textContent = state.chapterBulkMode ? "完成" : "批量删除";
+  $("#chapterBatchButton").textContent = tr(state.chapterBulkMode ? "完成" : "批量删除");
   $("#chapterBatchButton").disabled = state.project.chapters.length === 0;
   const chapters = state.project.chapters.filter(chapter => chapterMatchesFilter(chapter, filter));
   const writeViewActive = $("#writeView")?.classList.contains("active");
