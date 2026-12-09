@@ -13,7 +13,7 @@ const browser = process.env.LEE_BROWSER_EXECUTABLE || [
 ].find(filename => fs.existsSync(filename));
 
 for (const width of [1440, 1176, 800, 640, 360]) {
-  test(`English red-box sidebar buttons scale to 88% at ${width}px without changing Chinese or other controls`, {
+  test(`English volume toolbar buttons keep their original size and chapter actions stay at 88% at ${width}px`, {
     skip: !browser && "set LEE_BROWSER_EXECUTABLE to enable the sidebar browser check",
     timeout: 30000,
   }, t => {
@@ -53,8 +53,8 @@ for (const width of [1440, 1176, 800, 640, 360]) {
           panel.classList.add("mobile-active");
           state.project = { id:"test-project", volumes:[{ id:"volume-1", title:"Volume 1" }],
             chapters:[{ id:"chapter-1", volume_id:"volume-1", title:"Chapter 1", content:"", position:0 }] };
-          const targetSelector = "#chapterBatchButton, #addVolumeButton, .chapter-action-button";
-          const otherSelector = ".project-transfer-button, #addStoryMapButton, .volume-actions button, .volume-label-info strong, .chapter-copy strong, .chapter-number";
+          const targetSelector = ".chapter-action-button";
+          const otherSelector = "#chapterBatchButton, #addVolumeButton, .project-transfer-button, #addStoryMapButton, .volume-actions button, .volume-label-info strong, .chapter-copy strong, .chapter-number";
           const snapshot = () => [...panel.querySelectorAll("*"), panel].map(element => {
             const r = element.getBoundingClientRect();
             const s = getComputedStyle(element);
@@ -82,7 +82,7 @@ for (const width of [1440, 1176, 800, 640, 360]) {
                     continue;
                   }
                   const targets = [...panel.querySelectorAll(targetSelector)];
-                  check(targets.length === (mode === "empty" ? 2 : 4), label + ": correct red-box controls present");
+                  check(targets.length === (mode === "empty" ? 0 : 2), label + ": chapter action controls remain present");
                   const others = [...panel.querySelectorAll(otherSelector)];
                   sheet.textContent = baseline;
                   const originalScrollWidth = panel.scrollWidth;
@@ -96,6 +96,14 @@ for (const width of [1440, 1176, 800, 640, 360]) {
                     // Auto-width volume titles may reclaim space, but typography and other button sizes stay fixed.
                     check(s.fontSize === before.font && s.zoom === before.zoom && (!element.matches("button") || Math.abs(r.width - before.width) < 1 && Math.abs(r.height - before.height) < 1), label + ": other buttons and title typography unchanged");
                   });
+                  for (const button of panel.querySelectorAll("#chapterBatchButton, #addVolumeButton")) {
+                    check(getComputedStyle(button).zoom === "1", label + ": volume toolbar button restored to 100%: " + button.textContent.trim());
+                    if (!button.disabled) {
+                      button.focus({ preventScroll:true });
+                      const r = button.getBoundingClientRect();
+                      check(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button, label + ": restored volume toolbar button stays clickable");
+                    }
+                  }
                   for (const button of targets) {
                     check(Math.abs(parseFloat(getComputedStyle(button).zoom) - .88) < .001, label + ": control scale is exactly 88%: " + button.textContent.trim());
                     if (getComputedStyle(button).display === "none") continue;
@@ -127,7 +135,7 @@ for (const width of [1440, 1176, 800, 640, 360]) {
                   check(targets.filter(button => getComputedStyle(button).display !== "none").every(button => {
                     const r = button.getBoundingClientRect();
                     return r.left >= panelBounds.left - 1 && r.right <= panelBounds.right + 1;
-                  }), label + ": red-box buttons stay inside the sidebar");
+                  }), label + ": chapter action buttons stay inside the sidebar");
                   check(document.querySelector(".chapter-copy strong")?.textContent === "Chapter 1" || mode === "empty", label + ": chapter title and user content stay unchanged");
                 }
               }

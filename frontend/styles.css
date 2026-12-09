@@ -1324,8 +1324,6 @@ html[lang="en-US"] .minimap-actions button { font-size: 9.68px; }
 /* End English minimap text. */
 
 /* English sidebar action buttons only. */
-html[lang="en-US"] #chapterBatchButton,
-html[lang="en-US"] #addVolumeButton,
 html[lang="en-US"] .chapter-action-button { zoom: .88; }
 /* End English sidebar action buttons. */
 
