@@ -1317,6 +1317,12 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 html[lang="en-US"] .map-toolbar { zoom: .88; min-width: 0; flex-shrink: 0; overflow-x: auto; }
 /* End English map toolbar. */
 
+/* English minimap text only. */
+html[lang="en-US"] .minimap-handle strong { font-size: 10.56px; }
+html[lang="en-US"] .minimap-handle span { font-size: 7.92px; }
+html[lang="en-US"] .minimap-actions button { font-size: 9.68px; }
+/* End English minimap text. */
+
 /* English writing toolbar only. */
 html[lang="en-US"] .editor-toolbar { zoom: .88; min-width: 0; gap: 8px; overflow-x: auto; }
 html[lang="en-US"] .write-view.split-active .editor-toolbar { width: auto; }
