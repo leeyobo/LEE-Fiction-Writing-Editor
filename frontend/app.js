@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v138-english-map-toolbar-spacing";
+const DESKTOP_ASSET_BUILD = "v141-english-map-hint-right-12";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
