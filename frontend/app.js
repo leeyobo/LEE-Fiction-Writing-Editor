@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v151-detached-map-linked-highlight";
+const DESKTOP_ASSET_BUILD = "v152-map-tab-detach-and-pin";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -422,6 +422,26 @@ async function closeWorkspaceWindow({ dock = false } = {}) {
   finally { workspaceClosing = false; if (app) app.inert = false; }
 }
 
+function renderMapWindowPin(pinned) {
+  const button = $("#titlebarPinButton");
+  button.setAttribute("aria-pressed", String(Boolean(pinned)));
+  const label = pinned ? t("mapWindow.unpin", {}, "取消置顶") : t("mapWindow.pin", {}, "窗口置顶");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
+async function toggleMapWindowPin() {
+  if (!isDetachedMapWindow()) return;
+  const button = $("#titlebarPinButton");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const pinned = await desktopInvoke("set_map_window_pinned", { pinned: button.getAttribute("aria-pressed") !== "true" });
+    renderMapWindowPin(pinned);
+  } catch (error) { toast(error.message || String(error)); }
+  finally { button.disabled = false; }
+}
+
 async function initializeWorkspaceWindows() {
   if (!isDesktopRuntime() || workspaceSyncInstalled) return;
   const events = window.__TAURI__?.event;
@@ -441,6 +461,12 @@ async function initializeWorkspaceWindows() {
   if (!isDetachedMapWindow()) state.mapDetached = await desktopInvoke("map_window_is_open");
   $("#detachMapButton").hidden = isDetachedMapWindow();
   $(".detached-map-actions").hidden = !isDetachedMapWindow();
+  const pinButton = $("#titlebarPinButton");
+  pinButton.hidden = !isDetachedMapWindow();
+  if (isDetachedMapWindow()) {
+    renderMapWindowPin(await desktopInvoke("get_map_window_pinned"));
+    pinButton.addEventListener("click", toggleMapWindowPin);
+  }
   $("#detachMapButton").addEventListener("click", () => detachStoryMap());
   $("#dockMapButton").addEventListener("click", () => closeWorkspaceWindow({ dock: true }));
   $("#detachedMapSelect").addEventListener("change", event => selectStoryMap(event.target.value));

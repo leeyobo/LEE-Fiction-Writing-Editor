@@ -1003,6 +1003,8 @@ fn main() {
             start_window_drag,
             map_window::open_map_window,
             map_window::close_map_window,
+            map_window::get_map_window_pinned,
+            map_window::set_map_window_pinned,
             map_window::map_window_is_open
         ])
         .on_page_load(|webview, payload| {

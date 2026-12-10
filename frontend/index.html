@@ -57,6 +57,7 @@
           </div>
         </div>
         <div class="desktop-window-controls">
+          <button id="titlebarPinButton" class="titlebar-pin-button" type="button" title="窗口置顶" aria-label="窗口置顶" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3h8m-7 0v6l-3 4v2h12v-2l-3-4V3M12 15v6" /></svg></button>
           <button id="titlebarMinimizeButton" type="button" aria-label="最小化">—</button>
           <button id="titlebarMaximizeButton" type="button" aria-label="最大化">□</button>
           <button id="titlebarCloseButton" class="titlebar-close-button" type="button" aria-label="关闭">×</button>
@@ -72,9 +73,11 @@
           <span id="saveState" class="save-state"><i></i>等待连接</span>
         </div>
         <nav class="view-switch" aria-label="工作区视图">
-          <button class="view-button active" data-view="map" type="button" title="拖出标签可在独立窗口打开故事地图">故事地图</button>
+          <div class="map-view-tab">
+            <button class="view-button active" data-view="map" type="button" title="拖出标签可在独立窗口打开故事地图">故事地图</button>
+            <button id="detachMapButton" class="detach-map-button" type="button" title="在独立窗口打开故事地图" aria-label="在独立窗口打开故事地图" hidden>↗</button>
+          </div>
           <button class="view-button" data-view="write" type="button">写作</button>
-          <button id="detachMapButton" class="detach-map-button" type="button" title="在独立窗口打开故事地图" aria-label="在独立窗口打开故事地图" hidden>↗</button>
         </nav>
         <div class="detached-map-actions" hidden><select id="detachedMapSelect" aria-label="故事地图"></select><button id="dockMapButton" type="button">放回主窗口</button></div>
         <div class="top-actions">

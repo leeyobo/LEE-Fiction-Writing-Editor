@@ -51,6 +51,25 @@ pub fn map_window_is_open(app: tauri::AppHandle) -> bool {
 }
 
 #[tauri::command]
+pub fn get_map_window_pinned(window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != LABEL {
+        return Err("Only the detached map window supports pinning".into());
+    }
+    window.is_always_on_top().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_map_window_pinned(window: WebviewWindow, pinned: bool) -> Result<bool, String> {
+    if window.label() != LABEL {
+        return Err("Only the detached map window supports pinning".into());
+    }
+    window
+        .set_always_on_top(pinned)
+        .map_err(|error| error.to_string())?;
+    window.is_always_on_top().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn close_map_window(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Only the writing window can close the detached map".into());

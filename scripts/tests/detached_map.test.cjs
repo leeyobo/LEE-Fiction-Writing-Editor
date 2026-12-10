@@ -24,18 +24,24 @@ test("detached story map synchronizes selection and edits without resetting manu
     window.probe = { state, selectChapter, selectNodeForActions, setLinkedFocus, linkedChapterIds,
       renderAll, renderMap, switchView, receiveWorkspaceMessage, refreshWorkspaceFromPeer,
       queueDocumentSave, flushPendingProjectEdits, flushPeerMapWindow, closeWorkspaceWindow,
-      detachStoryMap, focusNodeOnMap, setNodeChapterLink, initializeWorkspaceWindows,
+      detachStoryMap, focusNodeOnMap, setNodeChapterLink, initializeWorkspaceWindows, toggleMapWindowPin, renderMapWindowPin,
       get revision() { return workspaceMutationRevision; }, get writes() { return workspaceWrites.size; },
       get focus() { return state.linkedFocus; }, get closing() { return workspaceClosing; },
       get frameId() { return workspaceWindowId; },
       async setup(project) {
+        await window.MotuI18n.init();
         state.project = structuredClone(project); state.activeMapId = 'm1'; state.activeChapterId = 'c1';
         toast = message => parent.toasts.push(message); setSaveState = () => {};
         bindEvents(); await initializeWorkspaceWindows(); renderAll(); switchView('write');
+        document.querySelector('#desktopTitlebar').hidden = false;
         document.querySelector('#app').inert = false;
       }
     };
   `);
+  fs.copyFileSync(path.join(root, "frontend/i18n.js"), path.join(temporary, "i18n.js"));
+  const catalogs = Object.fromEntries(["zh-CN", "en-US"].map(language => [language,
+    JSON.parse(fs.readFileSync(path.join(root, `frontend/locales/${language}.json`), "utf8"))]));
+  fs.writeFileSync(path.join(temporary, "catalogs.js"), `window.catalogs=${JSON.stringify(catalogs)};`);
   const styles = fs.readFileSync(path.join(root, "frontend/styles.css"), "utf8");
   const markup = fs.readFileSync(path.join(root, "frontend/index.html"), "utf8")
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "").replace(/<link\b[^>]*>/g, "")
@@ -46,20 +52,28 @@ test("detached story map synchronizes selection and edits without resetting manu
       window.__TAURI__ = {core:{invoke:async(command,args)=>parent.nativeCall(detached,command,args)},
         event:{listen:async(name,handler)=>{parent.listeners.push({detached,name,handler});return()=>{}},
           emit:async(name,payload)=>{parent.messages.push(payload);for(const l of parent.listeners.filter(x=>x.name===name))await l.handler({payload});}}};
-      window.fetch = async (url,options={}) => parent.backend(url,options,detached);
+      window.fetch = async (url,options={}) => String(url).startsWith('./locales/')
+        ? {ok:true,json:async()=>parent.catalogs[String(url).includes('en-US')?'en-US':'zh-CN']}
+        : parent.backend(url,options,detached);
       Element.prototype.setPointerCapture = () => {};
       Element.prototype.hasPointerCapture = () => false;
       Element.prototype.releasePointerCapture = () => {};
-    </script><script src="app.js"></script></body>`);
+    </script><script src="i18n.js"></script><script src="app.js"></script></body>`);
   fs.writeFileSync(path.join(temporary, "view.html"), markup);
   fs.writeFileSync(path.join(temporary, "run.html"), String.raw`<!doctype html><meta charset="utf-8">
     <style>iframe{width:1440px;height:900px;border:0}pre{white-space:pre-wrap}</style>
-    <pre id="result">pending</pre><script>
+    <pre id="result">pending</pre><script src="catalogs.js"></script><script>
     window.listeners=[];window.messages=[];window.toasts=[];window.calls=[];window.writes=[];
-    let failWrites=false,failClose=false,releaseWrite=null,mapOpen=false;
+    let failWrites=false,failClose=false,failPin=false,releaseWrite=null,mapOpen=false,pinned=false;
     window.nativeCall=async(detached,command,args)=>{
       calls.push({detached,command,args});
       if(failClose&&command==='close_window')throw new Error('test native close failure');
+      if(command==='get_map_window_pinned')return pinned;
+      if(command==='set_map_window_pinned'){
+        if(failPin)throw new Error('test pin failure');
+        if(!detached)throw new Error('main cannot be pinned');
+        pinned=args.pinned;return pinned;
+      }
       if(command==='map_window_is_open')return mapOpen;
       if(command==='open_map_window')mapOpen=true;
       if(command==='close_map_window')mapOpen=false;
@@ -93,6 +107,44 @@ test("detached story map synchronizes selection and edits without resetting manu
       const node=(w,id)=>w.document.querySelector('.story-node[data-node-id="'+id+'"]');
       const chapter=id=>main.document.querySelector('.chapter-item[data-chapter-id="'+id+'"]');
       check('main detach affordance is visible',!main.document.querySelector('#detachMapButton').hidden);
+      const arrow=main.document.querySelector('#detachMapButton'),group=arrow.closest('.map-view-tab');
+      const mapTab=main.document.querySelector('[data-view="map"]'),writeTab=main.document.querySelector('[data-view="write"]');
+      check('detach arrow belongs to story map not writing',group.contains(mapTab)&&!group.contains(writeTab)&&group.nextElementSibling===writeTab);
+      for(const language of ['zh-CN','en-US'])for(const night of [false,true])for(const zoom of [1,.75]){
+        main.localStorage.setItem('motu.language',language);await main.MotuI18n.init();
+        main.document.body.classList.toggle('night-mode',night);main.document.documentElement.style.zoom=zoom;
+        for(const active of ['map','write']){
+          mapTab.classList.toggle('active',active==='map');writeTab.classList.toggle('active',active==='write');
+          const gr=group.getBoundingClientRect(),ar=arrow.getBoundingClientRect(),mr=mapTab.getBoundingClientRect(),wr=writeTab.getBoundingClientRect();
+          check('arrow stays inside map frame before writing '+language+' '+night+' '+zoom+' '+active,
+            ar.left>=mr.right-1&&ar.right<=gr.right+1&&ar.top>=gr.top-1&&ar.bottom<=gr.bottom+1&&gr.right<=wr.left+1&&Math.abs(ar.top-mr.top)<1);
+          if(active==='map')check('map label and arrow share a single selected surface '+language+' '+night+' '+zoom,
+            main.getComputedStyle(group).backgroundColor==='rgb(255, 255, 255)'&&main.getComputedStyle(mapTab).boxShadow==='none');
+          const hit=main.document.elementFromPoint(ar.left+ar.width/2,ar.top+ar.height/2);
+          check('arrow remains independently clickable '+language+' '+night+' '+zoom+' '+active,hit===arrow);
+        }
+      }
+      main.document.documentElement.style.zoom='';a.switchView('write');
+      check('pin control is hidden in main',main.getComputedStyle(main.document.querySelector('#titlebarPinButton')).display==='none');
+      const pin=map.document.querySelector('#titlebarPinButton');
+      check('pin control appears before detached minimize button',!pin.hidden&&pin.nextElementSibling.id==='titlebarMinimizeButton');
+      check('new map starts unpinned',pin.getAttribute('aria-pressed')==='false'&&!pinned);
+      for(const language of ['zh-CN','en-US']){
+        map.localStorage.setItem('motu.language',language);await map.MotuI18n.init();b.renderMapWindowPin(pinned);
+        check('pin tooltip is localized '+language,pin.title===catalogs[language].messages.mapWindow.pin);
+        const beforePin=calls.filter(c=>c.command==='set_map_window_pinned').length;
+        pin.click();pin.click();await pause(0);
+        check('pin updates actual state and blocks repeat requests '+language,pinned&&pin.getAttribute('aria-pressed')==='true'&&!pin.disabled&&calls.filter(c=>c.command==='set_map_window_pinned').length===beforePin+1);
+        check('unpin tooltip is localized '+language,pin.title===catalogs[language].messages.mapWindow.unpin&&pin.getAttribute('aria-label')===pin.title);
+        for(const night of [false,true]){
+          map.document.body.classList.toggle('night-mode',night);
+          check('pinned control has visible active background '+language+' '+night,map.getComputedStyle(pin).boxShadow!=='none'&&map.getComputedStyle(pin).backgroundColor!=='rgba(0, 0, 0, 0)');
+        }
+        failPin=true;pin.click();await pause(0);
+        check('pin failure keeps actual pressed state and restores button '+language,pinned&&pin.getAttribute('aria-pressed')==='true'&&!pin.disabled&&toasts.includes('test pin failure'));
+        failPin=false;pin.click();await pause(0);
+        check('pin can be cancelled '+language,!pinned&&pin.getAttribute('aria-pressed')==='false');
+      }
       check('web-only detached controls do not occupy main header',main.getComputedStyle(main.document.querySelector('.detached-map-actions')).display==='none');
       check('detached view has no editable manuscript',map.getComputedStyle(map.document.querySelector('#writeView')).display==='none'&&map.document.querySelector('#chapterContent').contentEditable==='false');
       check('detached map fills workspace',map.getComputedStyle(map.document.querySelector('.chapter-panel')).display==='none');

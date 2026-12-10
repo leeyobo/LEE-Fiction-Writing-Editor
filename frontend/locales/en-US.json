@@ -6,7 +6,9 @@
       "saveTimeout": "The map window has not finished saving. Check it and try again.",
       "mainOnly": "Manage projects in the writing window.",
       "projectClosed": "The original project is closed. Reopen the map from the writing window.",
-      "linkEstablished": "Chapter linked. Click to highlight its chapter; double-click to open it."
+      "linkEstablished": "Chapter linked. Click to highlight its chapter; double-click to open it.",
+      "pin": "Keep window on top",
+      "unpin": "Stop keeping window on top"
     },
     "common": {
       "cancel": "Cancel",
@@ -383,6 +385,7 @@
     }
   },
   "source": {
+    "窗口置顶": "Keep window on top",
     "拖出标签可在独立窗口打开故事地图": "Drag this tab out to open the story map in a separate window",
     "在独立窗口打开故事地图": "Open story map in a separate window",
     "放回主窗口": "Dock in writing window",

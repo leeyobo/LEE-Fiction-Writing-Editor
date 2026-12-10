@@ -84,6 +84,26 @@ fn report(app: tauri::AppHandle, payload: serde_json::Value) -> Result<(), Strin
             if !map_window::map_window_is_open(app.clone()) || app.webview_windows().len() != 2 {
                 return Err("exactly one main and one map must exist".into());
             }
+            if map_window::get_map_window_pinned(detached.clone())? {
+                return Err("a new/reopened map must start unpinned".into());
+            }
+            let main = app.get_webview_window("main").ok_or("main missing")?;
+            if map_window::set_map_window_pinned(main.clone(), true).is_ok()
+                || map_window::get_map_window_pinned(main.clone()).is_ok()
+            {
+                return Err("main caller must not access the map pin command".into());
+            }
+            if !map_window::set_map_window_pinned(detached.clone(), true)?
+                || !map_window::get_map_window_pinned(detached.clone())?
+                || main.is_always_on_top().map_err(|error| error.to_string())?
+            {
+                return Err("pinning must affect the detached native window only".into());
+            }
+            if map_window::set_map_window_pinned(detached.clone(), false)?
+                || map_window::get_map_window_pinned(detached.clone())?
+            {
+                return Err("unpin must restore normal native window ordering".into());
+            }
             // Repeat the actual production command: focus/reuse, never create a third view.
             open(&app)?;
             if app.webview_windows().len() != 2 {

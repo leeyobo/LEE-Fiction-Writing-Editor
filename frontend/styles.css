@@ -70,6 +70,11 @@ body.startup-ready .startup-screen { visibility: hidden; opacity: 0; pointer-eve
 .desktop-titlebar .file-menu-panel { top: calc(100% + 2px); }
 .desktop-window-controls { display: flex; align-self: stretch; }
 .desktop-window-controls button { display: grid; place-items: center; width: 46px; height: 31px; padding: 0 0 1px; border: 0; border-radius: 0; color: #283548; background: transparent; cursor: default; font-family: "Segoe UI", sans-serif; font-size: 13px; }
+.desktop-window-controls button[hidden] { display: none; }
+.titlebar-pin-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transform: rotate(35deg); transition: transform .15s ease; }
+.desktop-window-controls .titlebar-pin-button[aria-pressed="true"] { color: #1d4ed8; background: #dbeafe; box-shadow: inset 0 -2px #3b82f6; }
+.titlebar-pin-button[aria-pressed="true"] svg { transform: none; }
+.titlebar-pin-button:disabled { opacity: .6; }
 .desktop-window-controls button:hover { background: #e9eef5; }
 .desktop-window-controls .titlebar-close-button { font-size: 19px; }
 .desktop-window-controls .titlebar-close-button:hover { color: white; background: #c42b1c; }
@@ -1031,6 +1036,7 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 .night-mode .desktop-titlebar { border-color: #2e3c50; background: #151e2d; }
 .night-mode .desktop-titlebar-leading > strong, .night-mode .desktop-window-controls button { color: #dbeafe; }
 .night-mode .desktop-window-controls button:hover { background: #28364b; }
+.night-mode .desktop-window-controls .titlebar-pin-button[aria-pressed="true"] { color: #bfdbfe; background: #243f63; }
 .night-mode .desktop-window-controls .titlebar-close-button:hover { color: white; background: #c42b1c; }
 .night-mode .file-menu-panel { border-color: #3b506f; background: #182131; }
 .night-mode .file-menu-panel button { color: #dbeafe; }
@@ -1314,8 +1320,12 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
 }
 
 /* A detached map is a view of the same workspace, not a second manuscript editor. */
-.detach-map-button { border: 0; border-radius: 9px; color: #2563eb; background: transparent; padding: 6px 9px; cursor: pointer; font-size: 19px; line-height: 1; }
-.detach-map-button:hover { background: white; box-shadow: 0 2px 8px #2563eb22; }
+.map-view-tab { display: inline-flex; align-items: stretch; border-radius: 9px; }
+.map-view-tab:has(.view-button.active) { background: white; box-shadow: 0 4px 14px rgba(37,99,235,.13); }
+.map-view-tab .view-button.active { background: transparent; box-shadow: none; }
+.map-view-tab:has(.detach-map-button:not([hidden])) > .view-button { padding-right: 4px; border-radius: 9px 0 0 9px; }
+.detach-map-button { align-self: stretch; border: 0; border-radius: 0 9px 9px 0; color: #2563eb; background: transparent; padding: 6px 9px; cursor: pointer; font-size: 19px; line-height: 1; }
+.detach-map-button:hover { background: #dbeafe; }
 .detached-map-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .detached-map-actions[hidden], .detach-map-button[hidden] { display: none; }
 .detached-map-actions select, .detached-map-actions button { min-width: 0; max-width: 280px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); color: var(--ink); padding: 8px 12px; }
