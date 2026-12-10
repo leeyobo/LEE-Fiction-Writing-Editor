@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod window_scaling;
+
 use std::{
     collections::hash_map::RandomState,
     fs::{self, OpenOptions},
@@ -1008,6 +1010,15 @@ fn main() {
             close_window,
             start_window_drag
         ])
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+            {
+                if let Some(window) = webview.app_handle().get_webview_window("main") {
+                    let _ = window_scaling::refresh(&window);
+                }
+            }
+        })
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             fs::create_dir_all(&app_data_dir)?;
@@ -1063,6 +1074,9 @@ fn main() {
             fs::write(&token_path, &token)?;
 
             let port = prepare_port(&log_dir, previous_token.as_deref());
+            if let Some(window) = app.get_webview_window("main") {
+                window_scaling::install(&window)?;
+            }
             app.manage(DesktopState {
                 child: Mutex::new(None),
                 port: AtomicU16::new(port),
