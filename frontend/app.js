@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v152-map-tab-detach-and-pin";
+const DESKTOP_ASSET_BUILD = "v153-single-click-linked-chapter";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -369,7 +369,8 @@ async function receiveWorkspaceMessage(message) {
     if (message.nodeId) focusNodeOnMap(message.nodeId);
     else if (message.mapId) selectStoryMap(message.mapId);
   } else if (message.type === "open-chapter" && !isDetachedMapWindow()) {
-    selectChapter(message.chapterId);
+    // Repeated clicks on the current chapter must not replace its editor DOM/IME.
+    if (state.activeChapterId !== message.chapterId || !$("#writeView").classList.contains("active")) selectChapter(message.chapterId);
   } else if (message.type === "dock" && !isDetachedMapWindow()) {
     state.mapDetached = false;
     if (message.mapId) selectStoryMap(message.mapId);
@@ -5779,7 +5780,7 @@ async function setNodeChapterLink(chapterId) {
     cancelChapterLinkMode(false);
     renderMap();
     if ($("#chapterLinkDialog").open) $("#chapterLinkDialog").close();
-    toast(chapterId ? t("mapWindow.linkEstablished", {}, "章节链接已建立；单击高亮关联章节，双击打开章节") : "章节链接已断开");
+    toast(chapterId ? t("mapWindow.linkEstablished", {}, "章节链接已建立；单击图形即可切换关联章节") : "章节链接已断开");
   } catch (error) { toast(error.message); }
 }
 
@@ -6086,7 +6087,6 @@ function updateConnectionTarget(clientX, clientY, sourceId, viewport) {
 
 function bindNodeInteractions() {
   const layer = $("#nodeLayer");
-  let lastNodeClick = null;
   layer.addEventListener("pointerdown", event => {
     if (state.panMode || state.spacePressed || event.button === 1) return;
     const port = event.target.closest(".node-port");
@@ -6141,6 +6141,7 @@ function bindNodeInteractions() {
     const element = event.target.closest(".story-node");
     if (!element || event.button !== 0 || event.target.closest(".node-note-card, .node-menu-button") || $("#connectButton").classList.contains("active")) return;
     const node = state.project.nodes.find(item => item.id === element.dataset.nodeId);
+    if (!node) return;
     const selectedIds = state.selectedNodeIds.has(node.id)
       ? state.selectedNodeIds
       : new Set([node.id]);
@@ -6160,8 +6161,11 @@ function bindNodeInteractions() {
     let moved = false;
     element.setPointerCapture(event.pointerId);
     const move = moveEvent => {
+      if (moveEvent.pointerId !== event.pointerId) return;
       const dx = moveEvent.clientX - startX; const dy = moveEvent.clientY - startY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      // Ignore normal click jitter; don't move/save a node until a real drag starts.
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
       dragNodes.forEach(item => {
         item.node.x = item.originX + dx / dragZoom;
         item.node.y = item.originY + dy / dragZoom;
@@ -6171,27 +6175,38 @@ function bindNodeInteractions() {
       renderEdges();
       expandCanvasBoundsForNodes(); renderMinimap();
     };
-    const up = () => {
-      element.removeEventListener("pointermove", move); element.removeEventListener("pointerup", up);
+    const cleanup = () => {
+      element.removeEventListener("pointermove", move);
+      element.removeEventListener("pointerup", up);
+      element.removeEventListener("pointercancel", cancel);
+      element.removeEventListener("lostpointercapture", cancel);
+      if (element.hasPointerCapture?.(event.pointerId)) element.releasePointerCapture(event.pointerId);
+    };
+    const cancel = cancelEvent => {
+      if (cancelEvent.pointerId !== event.pointerId) return;
+      cleanup();
       if (moved) {
-        lastNodeClick = null;
+        dragNodes.forEach(item => {
+          item.node.x = item.originX; item.node.y = item.originY;
+          item.element.style.left = `${item.originX}px`; item.element.style.top = `${item.originY}px`;
+        });
+        renderEdges(); renderMinimap();
+      }
+    };
+    const up = upEvent => {
+      if (upEvent.pointerId !== event.pointerId) return;
+      move(upEvent);
+      cleanup();
+      if (moved) {
         setLinkedFocus("nodes", [...selectedIds]);
         dragNodes.forEach(item => saveNode(item.node, { x: item.node.x, y: item.node.y }));
       }
-      else {
-        // Selection rebuilds the node DOM, so native dblclick may target a removed element.
-        const doubleClick = lastNodeClick?.id === node.id && Date.now() - lastNodeClick.time < 450;
-        lastNodeClick = doubleClick ? null : { id: node.id, time: Date.now() };
-        if (doubleClick && node.chapter_id) openNodeLinkedContent(node);
-        else selectNodeForActions(node.id);
-      }
+      else if (node.chapter_id) openNodeLinkedContent(node);
+      else selectNodeForActions(node.id);
     };
     element.addEventListener("pointermove", move); element.addEventListener("pointerup", up);
-  });
-  layer.addEventListener("dblclick", event => {
-    if (event.target.closest(".node-port,.node-menu-button,.node-note-card")) return;
-    const id = event.target.closest(".story-node")?.dataset.nodeId;
-    openNodeLinkedContent(state.project?.nodes.find(node => node.id === id));
+    element.addEventListener("pointercancel", cancel);
+    element.addEventListener("lostpointercapture", cancel);
   });
   layer.addEventListener("click", event => {
     const element = event.target.closest(".story-node");

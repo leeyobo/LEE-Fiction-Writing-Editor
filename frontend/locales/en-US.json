@@ -6,7 +6,7 @@
       "saveTimeout": "The map window has not finished saving. Check it and try again.",
       "mainOnly": "Manage projects in the writing window.",
       "projectClosed": "The original project is closed. Reopen the map from the writing window.",
-      "linkEstablished": "Chapter linked. Click to highlight its chapter; double-click to open it.",
+      "linkEstablished": "Chapter linked. Click the shape once to open its chapter.",
       "pin": "Keep window on top",
       "unpin": "Stop keeping window on top"
     },

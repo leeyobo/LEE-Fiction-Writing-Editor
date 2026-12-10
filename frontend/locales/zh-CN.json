@@ -6,7 +6,7 @@
       "saveTimeout": "地图窗口尚未完成保存，请检查后重试",
       "mainOnly": "请在主窗口管理项目",
       "projectClosed": "原项目已关闭，请从主窗口重新打开地图",
-      "linkEstablished": "章节链接已建立；单击高亮关联章节，双击打开章节",
+      "linkEstablished": "章节链接已建立；单击图形即可切换关联章节",
       "pin": "窗口置顶",
       "unpin": "取消置顶"
     },

@@ -197,11 +197,42 @@ test("detached story map synchronizes selection and edits without resetting manu
       check('newly linked chapter gets border',chapter('c2').classList.contains('map-linked'));
       await b.setNodeChapterLink(null);await pause(150);
       check('unlink clears old chapter border',!chapter('c2').classList.contains('map-linked'));
-      // Exercise the real two-click pointer path, including a DOM rebuild after the first click.
+      // Each gesture is a single click; no timing-sensitive second click is allowed.
       b.state.project.nodes.find(n=>n.id==='n1').chapter_id='c2';
-      const pointer=(type)=>node(map,'n1').dispatchEvent(new map.PointerEvent(type,{bubbles:true,button:0,pointerId:12,clientX:200,clientY:200}));
-      pointer('pointerdown');pointer('pointerup');pointer('pointerdown');pointer('pointerup');await pause(0);
-      check('double click opens linked chapter without hiding detached map',a.state.activeChapterId==='c2'&&map.document.querySelector('#mapView').classList.contains('active'));
+      project.nodes.find(n=>n.id==='n1').chapter_id='c2';
+      const pointer=(w,target,type,x=200,y=200,extra={})=>target.dispatchEvent(new w.PointerEvent(type,{
+        bubbles:true,cancelable:true,button:0,pointerId:12,clientX:x,clientY:y,...extra}));
+      for(const zoom of [.25,1,2.5])for(const [id,chapterId,dx,dy] of [['n1','c2',0,0],['n2','c1',4,3]]){
+        b.state.canvasZoom=zoom;b.renderMap();
+        const target=node(map,id),position={...b.state.project.nodes.find(n=>n.id===id)},writesBefore=writes.length;
+        pointer(map,target,'pointerdown');
+        if(dx||dy)pointer(map,target,'pointermove',200+dx,200+dy);
+        pointer(map,target,'pointerup',200+dx,200+dy);await pause(0);
+        check('one click switches chapter immediately at zoom '+zoom+' '+id,a.state.activeChapterId===chapterId&&chapter(chapterId).classList.contains('active'));
+        check('single click keeps detached map visible '+zoom+' '+id,map.document.querySelector('#mapView').classList.contains('active'));
+        const after=b.state.project.nodes.find(n=>n.id===id);
+        check('click jitter never moves or saves a node '+zoom+' '+id,after.x===position.x&&after.y===position.y&&writes.length===writesBefore);
+        await pause(480); // Deliberately slower than the previous double-click threshold.
+      }
+      const sameChapterText=editor.firstChild.firstChild;
+      const sameChapterRange=main.document.createRange();sameChapterRange.setStart(sameChapterText,2);sameChapterRange.collapse(true);
+      selection.removeAllRanges();selection.addRange(sameChapterRange);
+      let target=node(map,'n2');pointer(map,target,'pointerdown');pointer(map,target,'pointerup');await pause(0);
+      check('clicking the already open chapter does not rebuild manuscript or move cursor',editor.firstChild.firstChild===sameChapterText&&selection.anchorNode===sameChapterText&&selection.anchorOffset===2);
+      target=node(map,'free');pointer(map,target,'pointerdown');pointer(map,target,'pointerup');await pause(0);
+      check('unlinked click does not switch chapter',a.state.activeChapterId==='c1'&&b.state.selectedNodeId==='free');
+      b.state.canvasZoom=1;b.renderMap();target=node(map,'n1');
+      const dragWrites=writes.length,origin={...b.state.project.nodes.find(n=>n.id==='n1')};
+      pointer(map,target,'pointerdown');pointer(map,target,'pointermove',220,212);pointer(map,target,'pointerup',220,212);await pause(0);
+      check('real dragging does not open a linked chapter',a.state.activeChapterId==='c1');
+      check('real dragging still moves and saves node',b.state.project.nodes.find(n=>n.id==='n1').x===origin.x+20&&writes.length>dragWrites);
+      target=node(map,'n1');pointer(map,target,'pointerdown');pointer(map,target,'pointercancel');pointer(map,target,'pointerup');await pause(0);
+      check('cancelled gesture cannot open a chapter',a.state.activeChapterId==='c1');
+      a.state.mapDetached=false;a.switchView('map');
+      a.state.project.nodes.find(n=>n.id==='n1').chapter_id='c2';a.renderMap();
+      target=node(main,'n1');pointer(main,target,'pointerdown');pointer(main,target,'pointerup');await pause(0);
+      check('docked map also opens chapter on the first click',a.state.activeChapterId==='c2'&&main.document.querySelector('#writeView').classList.contains('active'));
+      a.state.mapDetached=true;
       const tab=main.document.querySelector('[data-view="map"]'),rect=tab.getBoundingClientRect();
       const count=calls.filter(c=>c.command==='open_map_window').length;
       tab.dispatchEvent(new main.PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:6,clientX:rect.left+10,clientY:rect.top+10}));

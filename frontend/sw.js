@@ -1,4 +1,4 @@
-const CACHE = "leeroboer-shell-v146-map-tab-detach-and-pin";
+const CACHE = "leeroboer-shell-v147-single-click-linked-chapter";
 const SHELL = ["./", "./index.html", "./styles.css", "./i18n.js", "./locales/zh-CN.json", "./locales/en-US.json", "./app.js", "./manifest.webmanifest", "./manifest.en-US.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => event.waitUntil(
