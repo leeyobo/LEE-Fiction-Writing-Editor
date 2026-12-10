@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
   "description": "Core permissions for the main leeroboer window",
-  "windows": ["main"],
+  "windows": ["main", "story-map"],
   "permissions": ["core:default"]
 }

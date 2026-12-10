@@ -72,9 +72,11 @@
           <span id="saveState" class="save-state"><i></i>等待连接</span>
         </div>
         <nav class="view-switch" aria-label="工作区视图">
-          <button class="view-button active" data-view="map" type="button">故事地图</button>
+          <button class="view-button active" data-view="map" type="button" title="拖出标签可在独立窗口打开故事地图">故事地图</button>
           <button class="view-button" data-view="write" type="button">写作</button>
+          <button id="detachMapButton" class="detach-map-button" type="button" title="在独立窗口打开故事地图" aria-label="在独立窗口打开故事地图" hidden>↗</button>
         </nav>
+        <div class="detached-map-actions" hidden><select id="detachedMapSelect" aria-label="故事地图"></select><button id="dockMapButton" type="button">放回主窗口</button></div>
         <div class="top-actions">
           <button id="nightModeButton" class="icon-button night-mode-button" type="button" title="切换到夜间模式" aria-label="切换到夜间模式" aria-pressed="false">◐</button>
           <button id="appSettingsButton" class="icon-button app-settings-button" type="button" title="设置" aria-label="设置" aria-haspopup="dialog" aria-controls="appSettingsDialog">⚙</button>

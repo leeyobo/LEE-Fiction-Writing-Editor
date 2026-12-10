@@ -3,7 +3,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const REQUIRED_API_VERSION = "0.20.0";
 const DESKTOP_API_URL = "http://127.0.0.1:17832";
 let desktopApiUrl = DESKTOP_API_URL;
-const DESKTOP_ASSET_BUILD = "v150-fixed-layout-desktop-resize";
+const DESKTOP_ASSET_BUILD = "v151-detached-map-linked-highlight";
 const isDesktopRuntime = () => Boolean(
   window.__TAURI_INTERNALS__
   || window.__TAURI__
@@ -11,6 +11,9 @@ const isDesktopRuntime = () => Boolean(
   || location.protocol === "tauri:",
 );
 document.body.classList.toggle("desktop-runtime", isDesktopRuntime());
+const mapWindowQuery = isDesktopRuntime() ? new URLSearchParams(location.search) : null;
+const isDetachedMapWindow = () => isDesktopRuntime() && mapWindowQuery.get("window") === "story-map";
+document.body.classList.toggle("detached-map-window", isDetachedMapWindow());
 const t = (key, variables = {}, fallback = key) => window.MotuI18n?.t(key, variables, fallback) ?? fallback;
 const currentLanguage = () => window.MotuI18n?.language || "zh-CN";
 const tr = source => window.MotuI18n?.translateSource(source) || source;
@@ -89,6 +92,8 @@ const state = {
   desktopProjectState: null,
   desktopWorkspace: null,
   pendingRecentWorkspaceId: null,
+  linkedFocus: { kind: "chapter", chapterIds: [], nodeIds: [] },
+  mapDetached: false,
 };
 let startupProgressValue = 4;
 let startupFinishTimer = null;
@@ -179,6 +184,15 @@ function apiErrorMessage(data, statusCode) {
 }
 
 async function api(path, options = {}) {
+  const write = options.method && !/^(GET|HEAD)$/i.test(options.method);
+  if (write) workspaceMutationRevision += 1;
+  const request = requestApi(path, options);
+  if (write) workspaceWrites.add(request);
+  try { return await request; }
+  finally { if (write) workspaceWrites.delete(request); }
+}
+
+async function requestApi(path, options = {}) {
   const send = () => {
     const baseUrl = apiBaseUrl(path);
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -200,10 +214,261 @@ async function api(path, options = {}) {
       throw unavailable();
     }
   }
-  if (response.status === 204) return null;
+  if (response.status === 204) {
+    notifyWorkspaceMutation(path, options);
+    return null;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+  notifyWorkspaceMutation(path, options);
   return data;
+}
+
+const WORKSPACE_WINDOW_EVENT = "workspace-view-sync";
+const workspaceWindowId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let workspaceSyncInstalled = false;
+let workspaceRefreshTimer = null;
+let workspaceRefreshRunning = false;
+let workspaceMutationRevision = 0;
+let workspacePointerBusy = false;
+let workspaceClosing = false;
+const workspaceFlushRequests = new Map();
+const workspaceWrites = new Set();
+
+function sendWorkspaceMessage(type, data = {}) {
+  if (!workspaceSyncInstalled || !state.project) return Promise.resolve();
+  return window.__TAURI__.event.emit(WORKSPACE_WINDOW_EVENT, {
+    type, source: workspaceWindowId, projectId: state.project.id,
+    server: normalizedServerUrl(), detached: isDetachedMapWindow(), ...data,
+  }).catch(error => console.warn("Workspace synchronization failed", error));
+}
+
+function notifyWorkspaceMutation(path, options) {
+  if (!options.method || /^(GET|HEAD)$/i.test(options.method) || !path.startsWith("/api/")) return;
+  workspaceMutationRevision += 1;
+  // Let the mutation caller update its local model before another window reloads it.
+  setTimeout(() => sendWorkspaceMessage("data"), 0);
+}
+
+function linkedChapterIds() {
+  const focus = state.linkedFocus;
+  if (focus.kind === "nodes") {
+    const ids = new Set(focus.nodeIds);
+    return new Set((state.project?.nodes || []).filter(node => ids.has(node.id) && node.chapter_id).map(node => node.chapter_id));
+  }
+  return new Set(focus.chapterIds.filter(id => state.project?.chapters.some(chapter => chapter.id === id)));
+}
+
+function applyLinkedHighlights() {
+  const chapters = linkedChapterIds();
+  $$(".chapter-item[data-chapter-id]").forEach(element => element.classList.toggle("map-linked", chapters.has(element.dataset.chapterId)));
+  $$(".story-node[data-node-id]").forEach(element => {
+    const node = state.project?.nodes.find(item => item.id === element.dataset.nodeId);
+    element.classList.toggle("chapter-linked", Boolean(node?.chapter_id && chapters.has(node.chapter_id)));
+  });
+}
+
+function setLinkedFocus(kind, ids, { broadcast = true } = {}) {
+  state.linkedFocus = { kind, chapterIds: kind === "chapter" ? [...new Set(ids)] : [], nodeIds: kind === "nodes" ? [...new Set(ids)] : [] };
+  const chapters = linkedChapterIds();
+  let expanded = false;
+  for (const chapter of state.project?.chapters || []) {
+    if (chapters.has(chapter.id) && state.collapsedVolumeIds.delete(chapter.volume_id)) expanded = true;
+  }
+  if (expanded) renderChapters();
+  if (kind === "chapter" && state.project && (isDetachedMapWindow() || $("#mapView")?.classList.contains("active"))) {
+    const linked = state.project.nodes.filter(node => chapters.has(node.chapter_id));
+    if (linked.length && !linked.some(node => node.map_id === state.activeMapId)) selectStoryMap(linked[0].map_id, { openView: false });
+  }
+  applyLinkedHighlights();
+  if (broadcast) sendWorkspaceMessage("selection", { focus: state.linkedFocus });
+}
+
+function scheduleWorkspaceRefresh() {
+  clearTimeout(workspaceRefreshTimer);
+  workspaceRefreshTimer = setTimeout(refreshWorkspaceFromPeer, 100);
+}
+
+async function refreshWorkspaceFromPeer() {
+  if (!state.project) return;
+  // Never replace a model being dragged, created, or edited. Chapter DOM is never
+  // rewritten by a peer refresh, preserving typing, IME, selection and undo history.
+  if (workspaceRefreshRunning || workspaceWrites.size || workspacePointerBusy || state.pendingNodeSave || state.nodeSavePromise
+      || state.portDrag || state.selectionDrag || state.project.nodes.some(node => node.pending)) {
+    scheduleWorkspaceRefresh();
+    return;
+  }
+  workspaceRefreshRunning = true;
+  const project = state.project;
+  const revision = workspaceMutationRevision;
+  try {
+    const fresh = await api(`/api/projects/${project.id}`);
+    if (state.project !== project) return;
+    if (revision !== workspaceMutationRevision || workspaceWrites.size || workspacePointerBusy || state.pendingNodeSave || state.nodeSavePromise) {
+      scheduleWorkspaceRefresh();
+      return;
+    }
+    // The main window exclusively owns manuscript editing; the map window never writes it.
+    // Keep document identities so delayed saves/undo remain attached to the live model.
+    fresh.chapters = fresh.chapters.map(chapter => {
+      const local = project.chapters.find(item => item.id === chapter.id);
+      if (!local) return chapter;
+      const keepText = !isDetachedMapWindow() && (chapter.id === state.activeChapterId || chapter.id === state.pendingChapterSave?.document.id);
+      const text = keepText ? { title: local.title, content: local.content } : {};
+      return Object.assign(local, chapter, text);
+    });
+    Object.assign(project, fresh, { notes: fresh.notes || [], maps: fresh.maps || [] });
+    if (!project.maps.some(map => map.id === state.activeMapId)) {
+      state.activeMapId = project.maps[0]?.id || null;
+      restoreMapView(state.activeMapId);
+    }
+    state.selectedNodeIds = new Set([...state.selectedNodeIds].filter(id => project.nodes.some(node => node.id === id)));
+    if (!project.nodes.some(node => node.id === state.selectedNodeId)) state.selectedNodeId = null;
+    renderStoryMaps(); renderChapters(); renderMap(); renderChapterOptions(); renderSplitChapterOptions(); renderLinkedNodes();
+    if (isDetachedMapWindow()) applyLinkedHighlights();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    workspaceRefreshRunning = false;
+  }
+}
+
+async function flushPeerMapWindow({ close = false } = {}) {
+  if (isDetachedMapWindow() || !state.mapDetached) return;
+  const requestId = `${workspaceWindowId}-${Math.random()}`;
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        workspaceFlushRequests.delete(requestId);
+        reject(new Error(t("mapWindow.saveTimeout", {}, "地图窗口尚未完成保存，请检查后重试")));
+      }, 10000);
+      workspaceFlushRequests.set(requestId, { resolve, reject, timer });
+      sendWorkspaceMessage("flush", { requestId, close });
+    });
+  } catch (error) {
+    await sendWorkspaceMessage("resume");
+    throw error;
+  }
+}
+
+async function receiveWorkspaceMessage(message) {
+  if (!message || message.source === workspaceWindowId || message.projectId !== state.project?.id || message.server !== normalizedServerUrl()) return;
+  if (message.type === "selection" && message.focus && ["chapter", "nodes"].includes(message.focus.kind)) {
+    const ids = message.focus.kind === "chapter" ? message.focus.chapterIds : message.focus.nodeIds;
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === "string")) return;
+    setLinkedFocus(message.focus.kind, ids, { broadcast: false });
+  } else if (message.type === "data") {
+    scheduleWorkspaceRefresh();
+  } else if (message.type === "hello") {
+    if (message.detached && !isDetachedMapWindow()) {
+      state.mapDetached = true;
+      switchView("write");
+      sendWorkspaceMessage("selection", { focus: state.linkedFocus });
+    }
+  } else if (message.type === "focus-map" && isDetachedMapWindow()) {
+    if (message.nodeId) focusNodeOnMap(message.nodeId);
+    else if (message.mapId) selectStoryMap(message.mapId);
+  } else if (message.type === "open-chapter" && !isDetachedMapWindow()) {
+    selectChapter(message.chapterId);
+  } else if (message.type === "dock" && !isDetachedMapWindow()) {
+    state.mapDetached = false;
+    if (message.mapId) selectStoryMap(message.mapId);
+    else switchView("map");
+  } else if (message.type === "resume" && isDetachedMapWindow()) {
+    $("#app").inert = false;
+  } else if (message.type === "flush" && isDetachedMapWindow()) {
+    if (message.close) $("#app").inert = true;
+    try {
+      await flushPendingProjectEdits();
+      await sendWorkspaceMessage("flushed", { requestId: message.requestId });
+    } catch (error) {
+      $("#app").inert = false;
+      await sendWorkspaceMessage("flushed", { requestId: message.requestId, error: error.message });
+    }
+  } else if (message.type === "flushed") {
+    const request = workspaceFlushRequests.get(message.requestId);
+    if (request) {
+      clearTimeout(request.timer); workspaceFlushRequests.delete(message.requestId);
+      if (message.error) request.reject(new Error(message.error)); else request.resolve();
+    }
+  }
+}
+
+async function detachStoryMap(position = {}, focus = null) {
+  if (!isDesktopRuntime() || isDetachedMapWindow() || !state.project || !state.activeMapId) return;
+  try {
+    await flushPendingProjectEdits();
+    await desktopInvoke("open_map_window", { projectId: state.project.id, mapId: state.activeMapId, x: position.x ?? null, y: position.y ?? null });
+    state.mapDetached = true;
+    switchView("write");
+    await sendWorkspaceMessage("focus-map", focus || { mapId: state.activeMapId });
+  } catch (error) { toast(error.message || String(error)); }
+}
+
+async function closeWorkspaceWindow({ dock = false } = {}) {
+  if (workspaceClosing) return;
+  workspaceClosing = true;
+  const app = $("#app");
+  if (app) app.inert = true;
+  try {
+    await flushPendingProjectEdits();
+    await flushPeerMapWindow({ close: true });
+    if (dock && isDetachedMapWindow()) await sendWorkspaceMessage("dock", { mapId: state.activeMapId });
+    await desktopInvoke("close_window");
+  } catch (error) {
+    await sendWorkspaceMessage("resume");
+    toast(error.message || String(error));
+  }
+  finally { workspaceClosing = false; if (app) app.inert = false; }
+}
+
+async function initializeWorkspaceWindows() {
+  if (!isDesktopRuntime() || workspaceSyncInstalled) return;
+  const events = window.__TAURI__?.event;
+  if (!events) return;
+  await events.listen(WORKSPACE_WINDOW_EVENT, event => receiveWorkspaceMessage(event.payload).catch(error => toast(error.message)));
+  // Global event listeners receive even emit_to messages. Lifecycle events must
+  // explicitly target this WebviewWindow or closing the map also closes main.
+  const lifecycleTarget = { target: { kind: "WebviewWindow", label: isDetachedMapWindow() ? "story-map" : "main" } };
+  await events.listen("workspace-close-requested", closeWorkspaceWindow, lifecycleTarget);
+  await events.listen("map-window-closed", () => {
+    state.mapDetached = false;
+    for (const request of workspaceFlushRequests.values()) { clearTimeout(request.timer); request.resolve(); }
+    workspaceFlushRequests.clear();
+    scheduleWorkspaceRefresh();
+  }, lifecycleTarget);
+  workspaceSyncInstalled = true;
+  if (!isDetachedMapWindow()) state.mapDetached = await desktopInvoke("map_window_is_open");
+  $("#detachMapButton").hidden = isDetachedMapWindow();
+  $(".detached-map-actions").hidden = !isDetachedMapWindow();
+  $("#detachMapButton").addEventListener("click", () => detachStoryMap());
+  $("#dockMapButton").addEventListener("click", () => closeWorkspaceWindow({ dock: true }));
+  $("#detachedMapSelect").addEventListener("change", event => selectStoryMap(event.target.value));
+  const tab = $('.view-switch [data-view="map"]');
+  tab.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || isDetachedMapWindow()) return;
+    const start = { x: event.clientX, y: event.clientY };
+    tab.setPointerCapture(event.pointerId);
+    const cleanup = () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", cleanup);
+      if (tab.hasPointerCapture(event.pointerId)) tab.releasePointerCapture(event.pointerId);
+    };
+    const finish = up => {
+      if (up.pointerId !== event.pointerId) return;
+      cleanup();
+      const rect = tab.getBoundingClientRect();
+      if (Math.hypot(up.clientX - start.x, up.clientY - start.y) > 24
+          && (up.clientY < rect.top || up.clientY > rect.bottom || up.clientX < rect.left || up.clientX > rect.right)) {
+        detachStoryMap({ x: up.screenX, y: up.screenY });
+      }
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", cleanup, { once: true });
+  });
+  document.addEventListener("pointerdown", event => { if (event.target.closest("#mapViewport")) workspacePointerBusy = true; }, true);
+  window.addEventListener("pointerup", () => { workspacePointerBusy = false; }, true);
+  window.addEventListener("pointercancel", () => { workspacePointerBusy = false; }, true);
 }
 
 async function apiBlob(path, options = {}) {
@@ -2566,9 +2831,25 @@ function activeDocument() {
   return activeChapter();
 }
 
-function desktopInvoke(command, args = {}) {
+async function desktopInvoke(command, args = {}) {
   const invoke = window.__TAURI__?.core?.invoke;
   if (!invoke) return Promise.reject(new Error(t("workspace.desktopOnly", {}, "项目文件夹功能仅在桌面版中可用")));
+  if (["create_desktop_project", "open_desktop_project", "close_current_desktop_project", "restart_application", "exit_application"].includes(command)) {
+    if (isDetachedMapWindow()) throw new Error(t("mapWindow.mainOnly", {}, "请在主窗口管理项目"));
+    const app = $("#app");
+    const wasInert = app.inert;
+    app.inert = true;
+    try {
+      await flushPendingProjectEdits();
+      await flushPeerMapWindow({ close: true });
+      await invoke("close_map_window");
+      state.mapDetached = false;
+      return await invoke(command, args);
+    } catch (error) {
+      await sendWorkspaceMessage("resume");
+      throw error;
+    } finally { app.inert = wasInert; }
+  }
   return invoke(command, args);
 }
 
@@ -2581,7 +2862,7 @@ function joinDesktopPath(base, child) {
 function applyDesktopWorkspaceIdentity(workspace) {
   if (!workspace) return;
   state.desktopWorkspace = workspace;
-  const title = `leeroboer — ${workspace.name}`;
+  const title = `leeroboer — ${workspace.name}${isDetachedMapWindow() ? ` · ${tr("故事地图")}` : ""}`;
   document.title = title;
   if ($("#projectTitle")) $("#projectTitle").textContent = workspace.name;
   desktopInvoke("set_window_title", { title }).catch(() => {});
@@ -2871,6 +3152,7 @@ async function boot() {
   loadSplitViewLayout();
   updateStartupProgress(40, t("startup.preparingWorkspace", {}, "正在准备写作工作区…"), t("startup.bindingActions", {}, "正在启用编辑器和故事地图"));
   bindEvents();
+  await initializeWorkspaceWindows();
   $("#openLogFolderButton").hidden = !isDesktopRuntime();
   $("#openRemoteBackupButton").hidden = !isDesktopRuntime();
   for (const button of $$("[data-backup-view]")) {
@@ -3042,11 +3324,12 @@ async function connect() {
     }
     updateStartupProgress(84, t("startup.loadingProjects", {}, "正在读取作品列表…"), t("startup.selectingProject", {}, "正在查找上次打开的作品"));
     state.projects = await api("/api/projects");
-    if (!state.projects.length) {
+    if (!state.projects.length && !isDetachedMapWindow()) {
       const created = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: state.desktopWorkspace?.name || t("defaults.project", {}, "我的第一部小说"), description: "", locale: currentLanguage() }) });
       state.projects = [created];
     }
-    const storedId = localStorage.getItem("motu.projectId");
+    const storedId = isDetachedMapWindow() ? mapWindowQuery.get("project") : localStorage.getItem("motu.projectId");
+    if (isDetachedMapWindow() && !state.projects.some(item => item.id === storedId)) throw new Error(t("mapWindow.projectClosed", {}, "原项目已关闭，请从主窗口重新打开地图"));
     updateStartupProgress(92, t("startup.loadingProject", {}, "正在载入作品…"), t("startup.renderingWorkspace", {}, "正在恢复章节与故事地图"));
     await loadProject(state.projects.some(item => item.id === storedId) ? storedId : state.projects[0].id);
     updateStartupProgress(98, t("startup.rendering", {}, "正在绘制工作区…"), t("startup.almostReady", {}, "马上就好"));
@@ -3063,6 +3346,13 @@ async function connect() {
 }
 
 async function loadProject(projectId) {
+  if (state.project && state.project.id !== projectId) {
+    if (isDetachedMapWindow()) throw new Error(t("mapWindow.mainOnly", {}, "请在主窗口管理项目"));
+    await flushPendingProjectEdits();
+    await flushPeerMapWindow({ close: true });
+    if (isDesktopRuntime()) await desktopInvoke("close_map_window");
+    state.mapDetached = false;
+  }
   setSaveState(t("connection.loading", {}, "正在载入"), "saving");
   clearTimeout(state.editorHistoryTimer);
   state.editorHistoryTimer = null;
@@ -3071,7 +3361,7 @@ async function loadProject(projectId) {
   state.project.notes ||= [];
   state.project.maps ||= [];
   localStorage.setItem("motu.projectId", projectId);
-  const storedMapId = localStorage.getItem(`motu.activeMapId.${projectId}`);
+  const storedMapId = isDetachedMapWindow() ? mapWindowQuery.get("map") : localStorage.getItem(`motu.activeMapId.${projectId}`);
   state.activeMapId = state.project.maps.some(storyMap => storyMap.id === storedMapId)
     ? storedMapId
     : state.project.maps[0]?.id || null;
@@ -3103,8 +3393,10 @@ async function loadProject(projectId) {
   state.canvasAnchor = null;
   state.canvasBounds = null;
   state.canvasInitialized = false;
+  setLinkedFocus("chapter", state.activeChapterId ? [state.activeChapterId] : [], { broadcast: false });
   renderAll();
-  switchView("map");
+  switchView(state.mapDetached && !isDetachedMapWindow() ? "write" : "map");
+  sendWorkspaceMessage("hello");
   setSaveState(t("connection.connected", {}, "已同步"), "saved");
 }
 
@@ -3140,6 +3432,10 @@ function renderStoryMaps() {
   $("#storyMapList").innerHTML = storyMapRows || `<li class="story-map-list-empty">${escapeHtml(tr("尚无故事地图，点击“+”新建。"))}</li>`;
   const current = activeStoryMap();
   $("#activeMapTitle").textContent = current?.title || tr("故事地图");
+  if ($("#detachedMapSelect")) {
+    $("#detachedMapSelect").innerHTML = maps.map(map => `<option value="${escapeHtml(map.id)}">${escapeHtml(map.title)}</option>`).join("");
+    $("#detachedMapSelect").value = state.activeMapId || "";
+  }
 }
 
 function chapterMatchesFilter(chapter, filter) {
@@ -3224,6 +3520,7 @@ function renderChapters(filter = $("#chapterSearch").value.trim().toLowerCase())
   $("#chapterList").innerHTML = renderedGroups || `<li class="chapter-list-empty">${escapeHtml(tr("尚无故事卷，点击“新建卷”开始。"))}</li>`;
   const chapterWords = state.project.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
   $("#totalWords").textContent = window.MotuI18n?.formatNumber(chapterWords) || chapterWords.toLocaleString();
+  applyLinkedHighlights();
 }
 
 function renderEditor() {
@@ -3243,7 +3540,7 @@ function renderEditor() {
   }
   $("#splitViewButton").disabled = false;
   $("#chapterTitleInput").disabled = false;
-  $("#chapterContent").contentEditable = "true";
+  $("#chapterContent").contentEditable = isDetachedMapWindow() ? "false" : "true";
   ensureEditorHistory(chapter);
   const chapterIndex = chapterNumberInVolume(chapter);
   $("#chapterIndex").textContent = `CHAPTER ${String(chapterIndex).padStart(2, "0")}`;
@@ -3502,6 +3799,7 @@ function renderMap() {
   $("#emptyAddButton").textContent = hasActiveMap ? tr("添加第一个长方形") : tr("新建故事地图");
   empty.classList.toggle("hidden", hasActiveMap && nodesForMap.length > 0);
   if (!hasActiveMap) $("#minimapPanel").classList.add("hidden");
+  applyLinkedHighlights();
   requestAnimationFrame(applyCamera);
 }
 
@@ -3599,6 +3897,8 @@ function connectorPath(source, target, sourcePort, targetPort) {
 function selectChapter(chapterId) {
   const chapter = state.project?.chapters.find(item => item.id === chapterId);
   if (!chapter) return;
+  setLinkedFocus("chapter", [chapterId]);
+  if (isDetachedMapWindow()) return;
   if (state.activeChapterId !== chapterId) flushEditorHistory();
   if (state.collapsedVolumeIds.delete(chapter.volume_id)) {
     localStorage.setItem(`motu.collapsedVolumes.${state.project.id}`, JSON.stringify([...state.collapsedVolumeIds]));
@@ -3613,6 +3913,11 @@ function selectChapter(chapterId) {
 }
 
 function switchView(view) {
+  if (isDetachedMapWindow()) view = "map";
+  else if (view === "map" && state.mapDetached) {
+    detachStoryMap();
+    return;
+  }
   if ($("#shortcutPanel")) setShortcutPanel(false);
   if ($("#typographyPanel")) setTypographyPanel(false);
   if ($("#backgroundPanel")) setBackgroundPanel(false);
@@ -3634,6 +3939,7 @@ function switchView(view) {
 }
 
 function queueDocumentSave() {
+  if (isDetachedMapWindow()) return;
   const document = activeDocument();
   if (!document) return;
   document.title = $("#chapterTitleInput").value.trim() || "未命名章节";
@@ -3706,6 +4012,7 @@ async function flushPendingProjectEdits() {
   }
   const pendingNode = state.pendingNodeSave;
   if (pendingNode) {
+    state.pendingNodeSave = null;
     const request = api(`/api/nodes/${pendingNode.node.id}`, {
       method: "PATCH",
       body: JSON.stringify(pendingNode.payload),
@@ -3730,6 +4037,7 @@ async function flushPendingProjectEdits() {
       throw new Error("节点修改尚未保存，请检查服务器连接后重试");
     }
   }
+  await Promise.all([...workspaceWrites]);
 }
 
 async function addChapterToVolume(volumeId) {
@@ -5337,6 +5645,7 @@ function selectNodeForActions(nodeId) {
   state.selectedNodeIds = new Set([nodeId]);
   state.selectedEdgeId = null;
   state.selectedEdgeIds.clear();
+  setLinkedFocus("nodes", [nodeId]);
   renderMap();
 }
 
@@ -5411,6 +5720,7 @@ function openChapterLinkDialog() {
 
 function startChapterLinkMode() {
   if (!state.selectedNodeId) return;
+  if (isDetachedMapWindow()) { openChapterLinkDialog(); return; }
   state.chapterBulkMode = false;
   state.selectedChapterIds.clear();
   renderChapters();
@@ -5443,7 +5753,7 @@ async function setNodeChapterLink(chapterId) {
     cancelChapterLinkMode(false);
     renderMap();
     if ($("#chapterLinkDialog").open) $("#chapterLinkDialog").close();
-    toast(chapterId ? "章节链接已建立；点击图形即可进入章节" : "章节链接已断开");
+    toast(chapterId ? t("mapWindow.linkEstablished", {}, "章节链接已建立；单击高亮关联章节，双击打开章节") : "章节链接已断开");
   } catch (error) { toast(error.message); }
 }
 
@@ -5455,6 +5765,7 @@ function openInspector(nodeId) {
   state.selectedEdgeId = null;
   state.selectedEdgeIds.clear();
   $("#nodeLabel")?.remove();
+  setLinkedFocus("nodes", [nodeId]);
   $("#nodeType").value = node.node_type;
   $("#nodeChapter").value = node.chapter_id || "";
   let labelInput = document.createElement("label");
@@ -5506,6 +5817,11 @@ async function saveNode(node, payload) {
 
 function openNodeLinkedContent(node) {
   if (!node?.chapter_id) return;
+  if (isDetachedMapWindow()) {
+    selectNodeForActions(node.id);
+    sendWorkspaceMessage("open-chapter", { chapterId: node.chapter_id });
+    return;
+  }
   $(".inspector").classList.add("hidden");
   selectChapter(node.chapter_id);
 }
@@ -5513,11 +5829,16 @@ function openNodeLinkedContent(node) {
 function focusNodeOnMap(nodeId) {
   const node = state.project?.nodes.find(item => item.id === nodeId);
   if (!node) return;
+  if (state.mapDetached && !isDetachedMapWindow()) {
+    detachStoryMap({}, { nodeId });
+    return;
+  }
   selectStoryMap(node.map_id, { openView: false });
   state.selectedNodeId = nodeId;
   state.selectedNodeIds = new Set([nodeId]);
   state.selectedEdgeId = null;
   state.selectedEdgeIds.clear();
+  setLinkedFocus("nodes", [nodeId]);
   switchView("map");
   requestAnimationFrame(() => {
     const size = nodeWorldSize(node);
@@ -5739,6 +6060,7 @@ function updateConnectionTarget(clientX, clientY, sourceId, viewport) {
 
 function bindNodeInteractions() {
   const layer = $("#nodeLayer");
+  let lastNodeClick = null;
   layer.addEventListener("pointerdown", event => {
     if (state.panMode || state.spacePressed || event.button === 1) return;
     const port = event.target.closest(".node-port");
@@ -5826,12 +6148,24 @@ function bindNodeInteractions() {
     const up = () => {
       element.removeEventListener("pointermove", move); element.removeEventListener("pointerup", up);
       if (moved) {
+        lastNodeClick = null;
+        setLinkedFocus("nodes", [...selectedIds]);
         dragNodes.forEach(item => saveNode(item.node, { x: item.node.x, y: item.node.y }));
       }
-      else if (node.chapter_id) openNodeLinkedContent(node);
-      else selectNodeForActions(node.id);
+      else {
+        // Selection rebuilds the node DOM, so native dblclick may target a removed element.
+        const doubleClick = lastNodeClick?.id === node.id && Date.now() - lastNodeClick.time < 450;
+        lastNodeClick = doubleClick ? null : { id: node.id, time: Date.now() };
+        if (doubleClick && node.chapter_id) openNodeLinkedContent(node);
+        else selectNodeForActions(node.id);
+      }
     };
     element.addEventListener("pointermove", move); element.addEventListener("pointerup", up);
+  });
+  layer.addEventListener("dblclick", event => {
+    if (event.target.closest(".node-port,.node-menu-button,.node-note-card")) return;
+    const id = event.target.closest(".story-node")?.dataset.nodeId;
+    openNodeLinkedContent(state.project?.nodes.find(node => node.id === id));
   });
   layer.addEventListener("click", event => {
     const element = event.target.closest(".story-node");
@@ -5856,6 +6190,7 @@ function clearCanvasSelection() {
   state.selectedEdgeId = null;
   state.selectedEdgeIds.clear();
   $("#canvasContextMenu").hidden = true;
+  setLinkedFocus("nodes", []);
   renderMap();
 }
 
@@ -6086,6 +6421,7 @@ function bindCanvasSelection() {
       state.selectedNodeId = ids.length === 1 ? ids[0] : null;
       state.selectedEdgeIds = new Set(edgeIds);
       state.selectedEdgeId = edgeIds.length === 1 ? edgeIds[0] : null;
+      setLinkedFocus("nodes", ids);
       renderMap();
       const selectedCount = ids.length + edgeIds.length;
       if (selectedCount) toast(`已选中 ${ids.length} 个图形、${edgeIds.length} 条连接线，可右键删除`);
@@ -6098,7 +6434,7 @@ function bindCanvasSelection() {
 function bindEvents() {
   $("#titlebarMinimizeButton")?.addEventListener("click", () => desktopInvoke("minimize_window").catch(error => toast(error.message || String(error))));
   $("#titlebarMaximizeButton")?.addEventListener("click", () => desktopInvoke("toggle_maximize_window").catch(error => toast(error.message || String(error))));
-  $("#titlebarCloseButton")?.addEventListener("click", () => desktopInvoke("close_window").catch(error => toast(error.message || String(error))));
+  $("#titlebarCloseButton")?.addEventListener("click", closeWorkspaceWindow);
   $("#desktopTitlebar")?.addEventListener("pointerdown", event => {
     if (event.button !== 0 || event.target.closest("button, input, select, textarea, a, [role='menu']")) return;
     event.preventDefault();
@@ -6641,7 +6977,10 @@ function bindEvents() {
     if ($("#backupConfirmDialog").returnValue === "cancel") state.pendingBackupAction = null;
   });
   $("#settingsButton").addEventListener("click", () => $("#settingsDialog").showModal());
-  $("#languageSelect").addEventListener("change", event => window.MotuI18n?.setLanguage(event.currentTarget.value));
+  $("#languageSelect").addEventListener("change", async event => {
+    try { await flushPendingProjectEdits(); window.MotuI18n?.setLanguage(event.currentTarget.value); }
+    catch (error) { toast(error.message); }
+  });
   $("#testConnection").addEventListener("click", testConnection);
   $("#saveSettings").addEventListener("click", saveSettings);
   $("#createProjectButton").addEventListener("click", createProject);
@@ -6770,6 +7109,7 @@ function bindEvents() {
         state.selectedEdgeId = null; state.selectedEdgeIds.clear();
       }
       state.selectedNodeId = state.selectedNodeIds.size === 1 ? nodeId : null;
+      setLinkedFocus("nodes", [...state.selectedNodeIds]);
       renderMap();
     }
     showCanvasContextMenu(event.clientX, event.clientY);

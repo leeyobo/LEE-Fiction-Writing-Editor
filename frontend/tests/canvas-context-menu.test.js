@@ -43,6 +43,7 @@ function createHarness() {
     localStorage: { getItem: () => null },
     document: {
       body: { classList: { toggle() {} } },
+      querySelectorAll() { return []; },
       querySelector(selector) {
         assert.ok(elements[selector], `unexpected document selector: ${selector}`);
         return elements[selector];

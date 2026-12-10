@@ -2,6 +2,12 @@
   "language": "zh-CN",
   "messages": {
     "app": { "name": "leeroboer 小说编辑器" },
+    "mapWindow": {
+      "saveTimeout": "地图窗口尚未完成保存，请检查后重试",
+      "mainOnly": "请在主窗口管理项目",
+      "projectClosed": "原项目已关闭，请从主窗口重新打开地图",
+      "linkEstablished": "章节链接已建立；单击高亮关联章节，双击打开章节"
+    },
     "common": {
       "cancel": "取消",
       "close": "关闭",

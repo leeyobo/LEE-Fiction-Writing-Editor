@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod map_window;
 mod window_scaling;
 
 use std::{
@@ -941,26 +942,17 @@ fn exit_application(app: AppHandle) {
 }
 
 #[tauri::command]
-fn set_window_title(app: AppHandle, title: String) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "找不到主窗口".to_string())?;
+fn set_window_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
     window.set_title(&title).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn minimize_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "找不到主窗口".to_string())?;
+fn minimize_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.minimize().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn toggle_maximize_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "找不到主窗口".to_string())?;
+fn toggle_maximize_window(window: tauri::WebviewWindow) -> Result<(), String> {
     if window.is_maximized().map_err(|error| error.to_string())? {
         window.unmaximize().map_err(|error| error.to_string())
     } else {
@@ -969,18 +961,17 @@ fn toggle_maximize_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn close_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "找不到主窗口".to_string())?;
-    window.close().map_err(|error| error.to_string())
+fn close_window(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        if let Some(detached) = app.get_webview_window(map_window::LABEL) {
+            detached.destroy().map_err(|error| error.to_string())?;
+        }
+    }
+    window.destroy().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn start_window_drag(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "找不到主窗口".to_string())?;
+fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
 }
 
@@ -988,6 +979,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .on_window_event(map_window::handle_event)
         .invoke_handler(tauri::generate_handler![
             choose_backup_directory,
             open_backup_directory,
@@ -1008,13 +1000,16 @@ fn main() {
             minimize_window,
             toggle_maximize_window,
             close_window,
-            start_window_drag
+            start_window_drag,
+            map_window::open_map_window,
+            map_window::close_map_window,
+            map_window::map_window_is_open
         ])
         .on_page_load(|webview, payload| {
-            if webview.label() == "main"
+            if (webview.label() == "main" || webview.label() == map_window::LABEL)
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
             {
-                if let Some(window) = webview.app_handle().get_webview_window("main") {
+                if let Some(window) = webview.app_handle().get_webview_window(webview.label()) {
                     let _ = window_scaling::refresh(&window);
                 }
             }

@@ -2,6 +2,12 @@
   "language": "en-US",
   "messages": {
     "app": { "name": "leeroboer Fiction Editor" },
+    "mapWindow": {
+      "saveTimeout": "The map window has not finished saving. Check it and try again.",
+      "mainOnly": "Manage projects in the writing window.",
+      "projectClosed": "The original project is closed. Reopen the map from the writing window.",
+      "linkEstablished": "Chapter linked. Click to highlight its chapter; double-click to open it."
+    },
     "common": {
       "cancel": "Cancel",
       "close": "Close",
@@ -377,6 +383,9 @@
     }
   },
   "source": {
+    "拖出标签可在独立窗口打开故事地图": "Drag this tab out to open the story map in a separate window",
+    "在独立窗口打开故事地图": "Open story map in a separate window",
+    "放回主窗口": "Dock in writing window",
     "leeroboer · 小说编辑器": "leeroboer · Fiction Editor",
     "leeroboer 小说编辑器": "leeroboer Fiction Editor",
     "小说工作台": "Fiction Studio",

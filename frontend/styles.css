@@ -1313,6 +1313,26 @@ html[lang="en-US"] .volume-chapter-count:focus-visible .volume-chapter-count-ful
   .chapter-txt-export-items { grid-template-columns: 1fr; }
 }
 
+/* A detached map is a view of the same workspace, not a second manuscript editor. */
+.detach-map-button { border: 0; border-radius: 9px; color: #2563eb; background: transparent; padding: 6px 9px; cursor: pointer; font-size: 19px; line-height: 1; }
+.detach-map-button:hover { background: white; box-shadow: 0 2px 8px #2563eb22; }
+.detached-map-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.detached-map-actions[hidden], .detach-map-button[hidden] { display: none; }
+.detached-map-actions select, .detached-map-actions button { min-width: 0; max-width: 280px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); color: var(--ink); padding: 8px 12px; }
+body.detached-map-window .topbar { grid-template-columns: 180px minmax(0,1fr) auto; }
+body.detached-map-window .project-heading, body.detached-map-window .view-switch, body.detached-map-window .top-actions, body.detached-map-window .chapter-panel, body.detached-map-window #desktopFileMenu, body.detached-map-window .mobile-nav { display: none; }
+body.detached-map-window .workspace { grid-template-columns: minmax(0,1fr); }
+body.detached-map-window #writeView { display: none; }
+body.detached-map-window .detached-map-actions { grid-column: 2 / -1; justify-content: flex-end; }
+.chapter-item.map-linked { outline: 2px solid #3b82f6; outline-offset: -2px; box-shadow: 0 0 0 2px #3b82f61a; }
+.story-node.chapter-linked { border-color: #3b82f6; outline: 3px solid #3b82f666; }
+.story-node.shape-parallelogram.chapter-linked, .story-node.shape-hexagon.chapter-linked { outline: none; }
+.story-node.shape-parallelogram.chapter-linked::before { border-color: #3b82f6; outline: 3px solid #3b82f666; }
+.story-node.shape-hexagon.chapter-linked::before { background: #3b82f6; filter: drop-shadow(0 0 5px #3b82f666); }
+.story-node.shape-hexagon.chapter-linked::after { inset: 3px; }
+.story-node.shape-cylinder.chapter-linked::before { border-color: #3b82f6; }
+.night-mode .chapter-item.map-linked { outline-color: #93c5fd; }
+
 /* English map toolbar only. */
 html[lang="en-US"] .map-toolbar { zoom: .88; min-width: 0; flex-shrink: 0; overflow-x: auto; }
 /* End English map toolbar. */
